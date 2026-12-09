@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { FileDown, FileText, Loader2, UploadCloud, X } from "lucide-react";
-import { downloadTxtTemplate, downloadXlsxTemplate, parseQuizFile } from "@/lib/parsers";
+import { downloadTxtTemplate, downloadXlsxTemplate, parseQuizFile, parseText } from "@/lib/parsers";
 import { validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import QuestionCard from "./QuestionCard";
 
@@ -15,6 +15,19 @@ export default function ImportModal({ onClose, onImport }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [text, setText] = useState("");
+
+  function handleText() {
+    setError("");
+    setFileName("");
+    const questions = parseText(text);
+    if (questions.length === 0) {
+      setParsed(null);
+      setError("No questions found. Each question needs a line of text followed by A) B) C) D) lines.");
+    } else {
+      setParsed(questions);
+    }
+  }
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
@@ -49,7 +62,7 @@ export default function ImportModal({ onClose, onImport }: Props) {
           </div>
           <div>
             <h2 className="text-xl font-extrabold">Import questions</h2>
-            <p className="text-sm text-slate-500">.docx, .xlsx or .txt</p>
+            <p className="text-sm text-slate-500">Paste text, or upload .docx / .xlsx / .txt</p>
           </div>
           <button
             onClick={onClose}
@@ -58,6 +71,29 @@ export default function ImportModal({ onClose, onImport }: Props) {
           >
             <X className="h-5 w-5" />
           </button>
+        </div>
+
+        <div className="mb-4 rounded-3xl bg-white p-4">
+          <label className="mb-2 block font-extrabold">Paste questions</label>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={7}
+            placeholder={"1. What is 2 + 2?\nA) 3\n*B) 4\nC) 5\nD) 6\n\n2. Capital of France?\nA) Rome\nB) Paris\nC) Madrid\nD) Berlin\nAnswer: B"}
+            className="w-full resize-y rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-3 font-mono text-sm outline-none focus:border-violet-400"
+          />
+          <div className="mt-2 flex items-center gap-3">
+            <p className="text-xs text-slate-500">
+              Copy from Word / Telegram. Mark the correct one with <code>*B)</code> or an <code>Answer: B</code> line.
+            </p>
+            <button
+              onClick={handleText}
+              disabled={!text.trim()}
+              className="ml-auto shrink-0 rounded-2xl bg-violet-600 px-5 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#4c1d95] transition active:translate-y-1 active:shadow-none disabled:opacity-40"
+            >
+              Preview
+            </button>
+          </div>
         </div>
 
         <div

@@ -1,14 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Plus, Save, UploadCloud } from "lucide-react";
-import { newDraft, uuid, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
+import { Reorder, useDragControls } from "framer-motion";
+import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Clock, Loader2, Plus, Save, UploadCloud } from "lucide-react";
+import { TIME_OPTIONS, newDraft, uuid, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import type { QuestionInsert } from "@/types/quiz";
 import { useAdmin } from "./AdminProvider";
 import ImportModal from "./ImportModal";
 import QuestionCard from "./QuestionCard";
+
+type Snapshot = { title: string; description: string; questions: QuestionDraft[] };
+
+function SortableQuestion(props: React.ComponentProps<typeof QuestionCard>) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      value={props.q}
+      id={`q-${props.q.id}`}
+      dragListener={false}
+      dragControls={controls}
+      whileDrag={{ scale: 1.01, boxShadow: "0 12px 30px rgba(0,0,0,0.18)" }}
+      className="relative list-none"
+    >
+      <QuestionCard {...props} dragHandleProps={{ onPointerDown: (e) => controls.start(e) }} />
+    </Reorder.Item>
+  );
+}
 
 export default function QuizEditor({ quizId }: { quizId: string | null }) {
   const { client } = useAdmin();
@@ -20,45 +39,142 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showImport, setShowImport] = useState(false);
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [draftFound, setDraftFound] = useState<Snapshot | null>(null);
+  const loadedJson = useRef("");
+  const draftKey = `quiz-draft:${quizId ?? "new"}`;
 
   useEffect(() => {
-    if (!quizId) return setQuestions([newDraft()]);
     (async () => {
-      const [quiz, qs] = await Promise.all([
-        client.from("quizzes").select("*").eq("id", quizId).single(),
-        client.from("questions").select("*").eq("quiz_id", quizId).order("order_index"),
-      ]);
-      if (quiz.error || qs.error) {
-        setError(quiz.error?.message ?? qs.error?.message ?? "Failed to load quiz");
+      let t = "";
+      let d = "";
+      let qs: QuestionDraft[];
+      if (!quizId) {
+        qs = [newDraft()];
+        setOpenIds(new Set([qs[0].id]));
+        setFocusId(qs[0].id);
       } else {
-        setTitle(quiz.data.title);
-        setDescription(quiz.data.description ?? "");
-        setQuestions(
-          qs.data.map((q) => ({
-            id: q.id,
-            question_text: q.question_text,
-            options: [...q.options],
-            correct_option_index: q.correct_option_index,
-            time_limit: q.time_limit,
-          }))
-        );
+        const [quiz, rows] = await Promise.all([
+          client.from("quizzes").select("*").eq("id", quizId).single(),
+          client.from("questions").select("*").eq("quiz_id", quizId).order("order_index"),
+        ]);
+        if (quiz.error || rows.error) {
+          setError(quiz.error?.message ?? rows.error?.message ?? "Failed to load quiz");
+          setLoading(false);
+          return;
+        }
+        t = quiz.data.title;
+        d = quiz.data.description ?? "";
+        qs = rows.data.map((q) => ({
+          id: q.id,
+          question_text: q.question_text,
+          options: [...q.options],
+          correct_option_index: q.correct_option_index,
+          time_limit: q.time_limit,
+        }));
       }
+      setTitle(t);
+      setDescription(d);
+      setQuestions(qs);
+      loadedJson.current = JSON.stringify({ title: t, description: d, questions: qs });
+
+      // Unsaved draft from a previous visit (closed tab, crash, accidental back)?
+      try {
+        const raw = localStorage.getItem(draftKey);
+        if (raw && raw !== loadedJson.current) setDraftFound(JSON.parse(raw) as Snapshot);
+      } catch {
+        /* storage unavailable or corrupt: ignore */
+      }
+      setReady(true);
       setLoading(false);
     })();
-  }, [client, quizId]);
+  }, [client, quizId, draftKey]);
 
-  function move(i: number, dir: -1 | 1) {
-    const next = [...questions];
-    [next[i], next[i + dir]] = [next[i + dir], next[i]];
-    setQuestions(next);
+  // Autosave the work in progress (debounced) until the quiz is saved.
+  useEffect(() => {
+    if (!ready || draftFound) return;
+    const json = JSON.stringify({ title, description, questions });
+    const blank = !title.trim() && !description.trim() && questions.every((q) => !q.question_text.trim() && q.options.every((o) => !o.trim()));
+    const id = setTimeout(() => {
+      try {
+        if (json === loadedJson.current || blank) localStorage.removeItem(draftKey);
+        else localStorage.setItem(draftKey, json);
+      } catch {
+        /* quota / private mode: autosave is best-effort */
+      }
+    }, 500);
+    return () => clearTimeout(id);
+  }, [ready, draftFound, title, description, questions, draftKey]);
+
+  // The focus request is one-shot: clear it so re-opening a card later doesn't steal focus.
+  useEffect(() => {
+    if (!focusId) return;
+    const id = setTimeout(() => setFocusId(null), 600);
+    return () => clearTimeout(id);
+  }, [focusId]);
+
+  function restoreDraft() {
+    if (!draftFound) return;
+    setTitle(draftFound.title);
+    setDescription(draftFound.description);
+    setQuestions(draftFound.questions);
+    setOpenIds(new Set(draftFound.questions.filter((q) => validateDraft(q).length > 0).map((q) => q.id)));
+    setDraftFound(null);
   }
+
+  function discardDraft() {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      /* ignore */
+    }
+    setDraftFound(null);
+  }
+
+  function toggle(id: string) {
+    setOpenIds((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  /** Inserts a question after position `at`; `closeId` collapses the one we came from if it is complete. */
+  function insertQuestion(at: number, draft: QuestionDraft, closeId?: string) {
+    const next = [...questions];
+    next.splice(at + 1, 0, draft);
+    setQuestions(next);
+    setOpenIds((cur) => {
+      const n = new Set(cur);
+      n.add(draft.id);
+      const from = closeId ? questions.find((q) => q.id === closeId) : undefined;
+      if (closeId && from && validateDraft(from).length === 0) n.delete(closeId);
+      return n;
+    });
+    setFocusId(draft.id);
+  }
+
+  function setAllTimes(t: number) {
+    setQuestions(questions.map((q) => ({ ...q, time_limit: t })));
+  }
+
+  const allOpen = questions.length > 0 && questions.every((q) => openIds.has(q.id));
 
   async function save() {
     setError("");
     if (!title.trim()) return setError("Give your quiz a title.");
     if (questions.length === 0) return setError("Add at least one question.");
-    const bad = questions.findIndex((q) => validateDraft(q).length > 0);
-    if (bad >= 0) return setError(`Question ${bad + 1} needs fixing.`);
+    const badList = questions.map((q, i) => (validateDraft(q).length > 0 ? i : -1)).filter((i) => i >= 0);
+    if (badList.length > 0) {
+      const first = questions[badList[0]];
+      setOpenIds((cur) => new Set(cur).add(first.id));
+      setTimeout(() => document.getElementById(`q-${first.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+      return setError(
+        `Question ${badList[0] + 1} needs fixing` + (badList.length > 1 ? ` (+${badList.length - 1} more)` : "") + "."
+      );
+    }
 
     setSaving(true);
     try {
@@ -85,6 +201,11 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       const { error: uErr } = await client.from("questions").upsert(rows);
       if (uErr) throw uErr;
 
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        /* ignore */
+      }
       router.push("/admin");
     } catch (e) {
       setError(e instanceof Error ? e.message : (e as { message?: string }).message ?? "Save failed");
@@ -101,7 +222,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
   }
 
   return (
-    <main className="mx-auto max-w-4xl p-4 pb-32 sm:p-8">
+    <main className="mx-auto max-w-4xl p-4 pb-32 sm:p-8 sm:pb-40">
       <Link href="/admin" className="mb-4 inline-flex items-center gap-1 font-extrabold text-violet-700 hover:underline">
         <ArrowLeft className="h-5 w-5" /> All quizzes
       </Link>
@@ -122,32 +243,73 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
         />
       </div>
 
+      {draftFound && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-100 px-4 py-3 font-bold text-amber-900">
+          <span className="min-w-0 flex-1">You have an unsaved draft of this quiz ({draftFound.questions.length} questions).</span>
+          <button onClick={restoreDraft} className="rounded-xl bg-amber-500 px-4 py-2 font-extrabold text-white hover:bg-amber-600">
+            Restore draft
+          </button>
+          <button onClick={discardDraft} className="rounded-xl bg-white px-4 py-2 font-extrabold text-slate-600 hover:bg-slate-100">
+            Discard
+          </button>
+        </div>
+      )}
+
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <h2 className="text-xl font-black">Questions ({questions.length})</h2>
+        {questions.length > 1 && (
+          <button
+            onClick={() => setOpenIds(allOpen ? new Set() : new Set(questions.map((q) => q.id)))}
+            className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-extrabold text-violet-700 shadow-sm hover:bg-violet-50"
+          >
+            {allOpen ? <ChevronsDownUp className="h-4 w-4" /> : <ChevronsUpDown className="h-4 w-4" />}
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>
+        )}
         <button
           onClick={() => setShowImport(true)}
           className="ml-auto flex items-center gap-2 rounded-2xl bg-answer-blue px-4 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#0d4c96] transition active:translate-y-1 active:shadow-none"
         >
-          <UploadCloud className="h-5 w-5" /> Import from file
+          <UploadCloud className="h-5 w-5" /> Paste / import
         </button>
       </div>
 
-      <div className="mt-4 space-y-5">
+      {questions.length > 1 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-2 shadow-sm">
+          <Clock className="h-5 w-5 text-slate-400" />
+          <span className="text-sm font-bold text-slate-500">Set time for all questions:</span>
+          {TIME_OPTIONS.map((t) => (
+            <button
+              key={t}
+              onClick={() => setAllTimes(t)}
+              className="rounded-xl bg-slate-100 px-3 py-1 text-sm font-extrabold text-slate-600 hover:bg-violet-100 hover:text-violet-700"
+            >
+              {t}s
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Reorder.Group axis="y" values={questions} onReorder={setQuestions} className="mt-4 space-y-4">
         {questions.map((q, i) => (
-          <QuestionCard
+          <SortableQuestion
             key={q.id}
+            q={q}
             index={i}
             total={questions.length}
-            q={q}
+            open={openIds.has(q.id)}
+            autoFocus={focusId === q.id}
+            onToggle={() => toggle(q.id)}
             onChange={(nq) => setQuestions(questions.map((p) => (p.id === q.id ? nq : p)))}
             onRemove={() => setQuestions(questions.filter((p) => p.id !== q.id))}
-            onMove={(dir) => move(i, dir)}
+            onDuplicate={() => insertQuestion(i, { ...q, id: uuid(), options: [...q.options] })}
+            onAddNext={() => insertQuestion(i, newDraft({ time_limit: q.time_limit }), q.id)}
           />
         ))}
-      </div>
+      </Reorder.Group>
 
       <button
-        onClick={() => setQuestions([...questions, newDraft()])}
+        onClick={() => insertQuestion(questions.length - 1, newDraft({ time_limit: questions.at(-1)?.time_limit }), questions.at(-1)?.id)}
         className="mt-5 flex w-full items-center justify-center gap-2 rounded-3xl border-4 border-dashed border-violet-300 py-4 text-lg font-extrabold text-violet-700 hover:bg-violet-50"
       >
         <Plus className="h-6 w-6" /> Add question
@@ -173,6 +335,12 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
             // Replace the lone empty starter question instead of keeping it.
             const base = questions.filter((q) => q.question_text.trim() || q.options.some((o) => o.trim()));
             setQuestions([...base, ...imported]);
+            // Keep the list tidy: only imported questions that still need fixing stay open.
+            setOpenIds((cur) => {
+              const n = new Set(cur);
+              imported.filter((q) => validateDraft(q).length > 0).forEach((q) => n.add(q.id));
+              return n;
+            });
           }}
         />
       )}

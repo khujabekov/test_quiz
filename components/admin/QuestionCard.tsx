@@ -1,6 +1,18 @@
 "use client";
 
-import { AlertTriangle, ArrowDown, ArrowUp, Check, Clock, Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Copy,
+  GripVertical,
+  Trash2,
+} from "lucide-react";
 import { TIME_OPTIONS, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import { OPTION_STYLES } from "./option-styles";
 
@@ -11,21 +23,130 @@ type Props = {
   onChange: (q: QuestionDraft) => void;
   onRemove: () => void;
   onMove?: (dir: -1 | 1) => void;
+  /** Editor-only features (all optional so the import preview can reuse the card). */
+  onDuplicate?: () => void;
+  onAddNext?: () => void; // Ctrl+Enter
+  open?: boolean; // undefined = always expanded
+  onToggle?: () => void;
+  autoFocus?: boolean;
+  dragHandleProps?: { onPointerDown: (e: React.PointerEvent) => void };
 };
 
-export default function QuestionCard({ index, total, q, onChange, onRemove, onMove }: Props) {
+export default function QuestionCard({
+  index,
+  total,
+  q,
+  onChange,
+  onRemove,
+  onMove,
+  onDuplicate,
+  onAddNext,
+  open = true,
+  onToggle,
+  autoFocus,
+  dragHandleProps,
+}: Props) {
   const errors = validateDraft(q);
+  const root = useRef<HTMLDivElement>(null);
 
+  // Newly added question: scroll to it and put the cursor in the question field.
+  useEffect(() => {
+    if (!autoFocus || !open) return;
+    root.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    root.current?.querySelector<HTMLElement>("[data-field]")?.focus({ preventScroll: true });
+  }, [autoFocus, open]);
+
+  const fields = () => Array.from(root.current?.querySelectorAll<HTMLElement>("[data-field]") ?? []);
+
+  /**
+   * Keyboard flow: Enter jumps to the next field (question → A → B → C → D),
+   * Ctrl+Enter adds the next question, Alt+1..4 marks the correct answer.
+   */
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      onAddNext?.();
+      return;
+    }
+    if (e.altKey && /^[1-4]$/.test(e.key)) {
+      e.preventDefault();
+      onChange({ ...q, correct_option_index: Number(e.key) - 1 });
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
+      const list = fields();
+      const at = list.indexOf(e.target as HTMLElement);
+      if (at < 0) return;
+      e.preventDefault();
+      if (at < list.length - 1) list[at + 1].focus();
+      else onAddNext?.();
+    }
+  }
+
+  const correctLabel = q.correct_option_index >= 0 ? OPTION_STYLES[q.correct_option_index]?.label : null;
+  const border = errors.length ? "border-amber-300" : "border-white";
+
+  // ---- Collapsed: one compact row ---------------------------------------
+  if (!open) {
+    return (
+      <div className={`flex items-center gap-2 rounded-2xl border-4 bg-white p-2 shadow-sm ${border}`}>
+        {dragHandleProps && <DragHandle {...dragHandleProps} />}
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left hover:bg-violet-50"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600 font-extrabold text-white">
+            {index + 1}
+          </span>
+          <span className={`min-w-0 flex-1 truncate font-bold ${q.question_text.trim() ? "" : "text-slate-400"}`}>
+            {q.question_text.trim() || "Empty question"}
+          </span>
+          <span className="hidden shrink-0 text-sm font-bold text-slate-400 sm:inline">{q.time_limit}s</span>
+          {errors.length ? (
+            <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-700">
+              <AlertTriangle className="h-3.5 w-3.5" /> Fix
+            </span>
+          ) : (
+            <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-extrabold text-emerald-700">
+              <Check className="h-3.5 w-3.5" strokeWidth={4} /> {correctLabel}
+            </span>
+          )}
+          <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
+        </button>
+        {onDuplicate && (
+          <IconBtn label="Duplicate question" onClick={onDuplicate}>
+            <Copy className="h-4 w-4" />
+          </IconBtn>
+        )}
+        <IconBtn label="Remove question" danger onClick={onRemove}>
+          <Trash2 className="h-4 w-4" />
+        </IconBtn>
+      </div>
+    );
+  }
+
+  // ---- Expanded -----------------------------------------------------------
   return (
     <div
-      className={`rounded-3xl border-4 bg-white p-4 shadow-sm sm:p-5 ${
-        errors.length ? "border-amber-300" : "border-white"
-      }`}
+      ref={root}
+      onKeyDown={onKeyDown}
+      className={`rounded-3xl border-4 bg-white p-4 shadow-sm sm:p-5 ${border}`}
     >
       <div className="mb-3 flex items-center gap-2">
+        {dragHandleProps && <DragHandle {...dragHandleProps} />}
         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-600 font-extrabold text-white">
           {index + 1}
         </span>
+        {correctLabel ? (
+          <span className="flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-sm font-extrabold text-emerald-700">
+            <Check className="h-4 w-4" strokeWidth={4} /> Correct: {correctLabel}
+          </span>
+        ) : (
+          <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-extrabold text-amber-700">
+            Pick the correct answer
+          </span>
+        )}
         <div className="ml-auto flex gap-1">
           {onMove && (
             <>
@@ -37,6 +158,16 @@ export default function QuestionCard({ index, total, q, onChange, onRemove, onMo
               </IconBtn>
             </>
           )}
+          {onDuplicate && (
+            <IconBtn label="Duplicate question" onClick={onDuplicate}>
+              <Copy className="h-4 w-4" />
+            </IconBtn>
+          )}
+          {onToggle && (
+            <IconBtn label="Collapse" onClick={onToggle}>
+              <ChevronUp className="h-4 w-4" />
+            </IconBtn>
+          )}
           <IconBtn label="Remove question" danger onClick={onRemove}>
             <Trash2 className="h-4 w-4" />
           </IconBtn>
@@ -44,26 +175,29 @@ export default function QuestionCard({ index, total, q, onChange, onRemove, onMo
       </div>
 
       <textarea
+        data-field
         value={q.question_text}
         onChange={(e) => onChange({ ...q, question_text: e.target.value })}
         rows={2}
-        placeholder="Type your question…"
+        placeholder="Type your question…  (Enter → next field)"
         className="w-full resize-none rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-3 text-lg font-bold outline-none focus:border-violet-400"
       />
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {OPTION_STYLES.map((s, i) => {
           const Icon = s.icon;
+          const chosen = q.correct_option_index >= 0;
           const correct = q.correct_option_index === i;
           return (
             <div
               key={i}
-              className={`flex items-center gap-2 rounded-2xl p-2 ${s.bg} ${s.shadow} ${
-                correct ? "ring-4 ring-slate-900/80" : ""
+              className={`flex items-center gap-2 rounded-2xl p-2 transition ${s.bg} ${s.shadow} ${
+                correct ? "ring-4 ring-emerald-400 ring-offset-2" : chosen ? "opacity-60" : ""
               }`}
             >
               <Icon className="ml-1 h-6 w-6 shrink-0 fill-white/90 text-white" />
               <input
+                data-field
                 value={q.options[i]}
                 onChange={(e) => {
                   const options = [...q.options];
@@ -75,15 +209,16 @@ export default function QuestionCard({ index, total, q, onChange, onRemove, onMo
               />
               <button
                 type="button"
-                title="Mark as correct answer"
+                title={`Mark as correct (Alt+${i + 1})`}
                 aria-label={`Mark option ${s.label} as correct`}
                 aria-pressed={correct}
                 onClick={() => onChange({ ...q, correct_option_index: i })}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-white transition ${
-                  correct ? "bg-white text-emerald-600" : "bg-white/20 text-transparent hover:text-white/70"
+                className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border-2 border-white px-2 text-xs font-extrabold transition ${
+                  correct ? "bg-emerald-500 text-white" : "bg-white/20 text-white/90 hover:bg-white/40"
                 }`}
               >
                 <Check className="h-5 w-5" strokeWidth={4} />
+                {correct && <span className="pr-1">Correct</span>}
               </button>
             </div>
           );
@@ -98,14 +233,17 @@ export default function QuestionCard({ index, total, q, onChange, onRemove, onMo
             type="button"
             onClick={() => onChange({ ...q, time_limit: t })}
             className={`rounded-xl px-3 py-1.5 text-sm font-extrabold transition ${
-              q.time_limit === t
-                ? "bg-violet-600 text-white"
-                : "bg-slate-100 text-slate-600 hover:bg-violet-100"
+              q.time_limit === t ? "bg-violet-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-violet-100"
             }`}
           >
             {t}s
           </button>
         ))}
+        {onAddNext && (
+          <span className="ml-auto hidden text-xs font-semibold text-slate-400 lg:inline">
+            Enter: next field · Ctrl+Enter: new question · Alt+1–4: correct answer
+          </span>
+        )}
       </div>
 
       {errors.length > 0 && (
@@ -115,6 +253,20 @@ export default function QuestionCard({ index, total, q, onChange, onRemove, onMo
         </p>
       )}
     </div>
+  );
+}
+
+function DragHandle({ onPointerDown }: { onPointerDown: (e: React.PointerEvent) => void }) {
+  return (
+    <button
+      type="button"
+      title="Drag to reorder"
+      aria-label="Drag to reorder"
+      onPointerDown={onPointerDown}
+      className="flex h-9 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-violet-700 active:cursor-grabbing"
+    >
+      <GripVertical className="h-5 w-5" />
+    </button>
   );
 }
 
