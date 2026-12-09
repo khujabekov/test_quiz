@@ -1,0 +1,281 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Loader2, Maximize, Minimize, Volume2, VolumeX, WifiOff, X } from "lucide-react";
+import { buildRows } from "@/lib/leaderboard";
+import { setSoundEnabled, sfx } from "@/lib/sounds";
+import { useAdmin } from "@/components/admin/AdminProvider";
+import Lobby from "./Lobby";
+import Podium from "./Podium";
+import QuestionView from "./QuestionView";
+import ResultView from "./ResultView";
+import { useHostData } from "./useHostData";
+
+export default function HostView({ sessionId }: { sessionId: string }) {
+  const { client } = useAdmin();
+  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected } = useHostData(
+    client,
+    sessionId
+  );
+  const [soundOn, setSoundOn] = useState(false); // muted by default; the choice is remembered
+  const [fullscreen, setFullscreen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const offset = useRef(0); // client clock − server clock, ms
+  const advancedKey = useRef<string | null>(null);
+
+  // Sound preference
+  useEffect(() => {
+    if (localStorage.getItem("quiz_sound") === "on") setSoundOn(true);
+  }, []);
+  const soundLoaded = useRef(false);
+  useEffect(() => {
+    setSoundEnabled(soundOn);
+    if (soundLoaded.current) localStorage.setItem("quiz_sound", soundOn ? "on" : "off");
+    soundLoaded.current = true;
+  }, [soundOn]);
+
+  // Measure clock offset against the database so the countdown matches scoring.
+  useEffect(() => {
+    const t0 = Date.now();
+    client.rpc("server_now").then(({ data }) => {
+      if (data) offset.current = (t0 + Date.now()) / 2 - new Date(data).getTime();
+    });
+  }, [client]);
+
+  const status = session?.status;
+  const question = session ? questions[session.current_question_index] : undefined;
+
+  // Ticker only while a question is running
+  useEffect(() => {
+    if (status !== "question_active") return;
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, [status]);
+
+  const startedMs = session?.question_started_at ? new Date(session.question_started_at).getTime() : null;
+  const timeLeft =
+    status === "question_active" && question && startedMs !== null
+      ? question.time_limit - (now - offset.current - startedMs) / 1000
+      : 0;
+  // 1s grace after the countdown hits 0 so answers tapped at the buzzer still arrive.
+  const expired = status === "question_active" && !!question && startedMs !== null && timeLeft <= -1;
+
+  const roundAnswers = useMemo(
+    () => (question ? answers.filter((a) => a.question_id === question.id) : []),
+    [answers, question]
+  );
+  // "Has answered" comes from participants (Realtime-friendly); answer rows are admin-only.
+  const answeredCount = question
+    ? participants.filter((p) => p.answered_question_index === question.order_index).length
+    : 0;
+  const allAnswered = participants.length > 0 && answeredCount >= participants.length;
+  const roundKey = session ? `${session.id}:${session.current_question_index}` : "";
+
+  async function setStatus(next: "question_result" | "finished") {
+    const { data, error } = await client.from("sessions").update({ status: next }).eq("id", sessionId).select().single();
+    if (error) throw error;
+    setSession(data);
+  }
+
+  // Auto-advance to results: timer hit 0, or everyone answered.
+  useEffect(() => {
+    if (status !== "question_active" || (!expired && !allAnswered)) return;
+    const go = async () => {
+      if (advancedKey.current === roundKey) return;
+      advancedKey.current = roundKey;
+      try {
+        await setStatus("question_result");
+      } catch (e) {
+        advancedKey.current = null;
+        setActionError((e as Error).message);
+      }
+    };
+    if (expired) {
+      go();
+      return;
+    }
+    const t = setTimeout(go, 700); // brief beat so the last answer registers
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, expired, allAnswered, roundKey]);
+
+  // Sound effects
+  const prevCount = useRef(0);
+  useEffect(() => {
+    if (status === "waiting" && participants.length > prevCount.current) sfx.join();
+    prevCount.current = participants.length;
+  }, [participants.length, status]);
+  useEffect(() => {
+    if (status === "question_active") sfx.start();
+    if (status === "question_result") sfx.reveal();
+    if (status === "finished") sfx.fanfare();
+  }, [status, roundKey]);
+  const prevAnswered = useRef(0);
+  useEffect(() => {
+    if (status === "question_active" && answeredCount > prevAnswered.current) sfx.answer();
+    prevAnswered.current = status === "question_active" ? answeredCount : 0;
+  }, [answeredCount, status]);
+  const secondsLeft = Math.ceil(timeLeft);
+  useEffect(() => {
+    if (status === "question_active" && secondsLeft > 0 && secondsLeft <= 5) sfx.tick();
+  }, [secondsLeft, status]);
+
+  async function startQuestion(index: number) {
+    setBusy(true);
+    setActionError("");
+    const { data, error } = await client.rpc("start_question", { p_session_id: sessionId, p_index: index });
+    if (error) setActionError(error.message);
+    else {
+      advancedKey.current = null;
+      setSession(data);
+      setNow(Date.now());
+    }
+    setBusy(false);
+  }
+
+  async function next() {
+    if (!session) return;
+    if (session.current_question_index + 1 < questions.length) {
+      await startQuestion(session.current_question_index + 1);
+    } else {
+      setBusy(true);
+      try {
+        await setStatus("finished");
+      } catch (e) {
+        setActionError((e as Error).message);
+      }
+      setBusy(false);
+    }
+  }
+
+  // Full screen + keyboard shortcuts: Space / → = start or next, F = full screen, M = mute
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullscreen = () =>
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+
+  const actionRef = useRef<() => void>(() => {});
+  actionRef.current = () => {
+    if (busy || !session) return;
+    if (session.status === "waiting" && participants.length > 0) startQuestion(0);
+    else if (session.status === "question_result") next();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || ["INPUT", "TEXTAREA"].includes(t.tagName)) return;
+      if (e.key === " " || e.key === "ArrowRight") {
+        e.preventDefault();
+        actionRef.current();
+      } else if (e.key === "f" || e.key === "F") toggleFullscreen();
+      else if (e.key === "m" || e.key === "M") setSoundOn((on) => !on);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  let body: React.ReactNode;
+  if (loading) {
+    body = (
+      <div className="flex h-[calc(100vh-4rem)] items-center justify-center">
+        <Loader2 className="h-16 w-16 animate-spin" />
+      </div>
+    );
+  } else if (error || !session) {
+    body = (
+      <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center gap-4 text-center">
+        <p className="text-3xl font-black">{error || "Session not found."}</p>
+        <Link href="/admin" className="rounded-2xl bg-white px-6 py-3 text-xl font-black text-violet-900">
+          Back to dashboard
+        </Link>
+      </div>
+    );
+  } else if (session.status === "waiting") {
+    body = (
+      <Lobby
+        session={session}
+        title={quizTitle}
+        participants={participants}
+        questionCount={questions.length}
+        starting={busy}
+        onStart={() => startQuestion(0)}
+      />
+    );
+  } else if (session.status === "finished") {
+    body = <Podium participants={participants} questions={questions} answers={answers} pin={session.pin_code} />;
+  } else if (!question) {
+    body = <p className="p-10 text-3xl font-black">This quiz has no question #{session.current_question_index + 1}.</p>;
+  } else if (session.status === "question_active") {
+    body = (
+      <QuestionView
+        question={question}
+        index={session.current_question_index}
+        total={questions.length}
+        timeLeft={timeLeft}
+        answered={answeredCount}
+        participantCount={participants.length}
+      />
+    );
+  } else {
+    body = (
+      <ResultView
+        question={question}
+        index={session.current_question_index}
+        total={questions.length}
+        roundAnswers={roundAnswers}
+        rows={buildRows(participants, roundAnswers)}
+        isLast={session.current_question_index + 1 >= questions.length}
+        advancing={busy}
+        onNext={next}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen text-white">
+      <header className="flex h-16 items-center gap-3 px-4">
+        <Link
+          href="/admin"
+          title="Leave host screen"
+          aria-label="Leave host screen"
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
+        >
+          <X className="h-6 w-6" />
+        </Link>
+        {session && status !== "waiting" && (
+          <span className="rounded-xl bg-white/10 px-4 py-2 font-mono text-xl font-bold">PIN {session.pin_code}</span>
+        )}
+        {actionError && <span className="rounded-xl bg-red-500 px-4 py-2 font-bold">{actionError}</span>}
+        {!connected && (
+          <span className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 font-bold text-slate-900">
+            <WifiOff className="h-5 w-5" /> Reconnecting…
+          </span>
+        )}
+        <button
+          onClick={() => setSoundOn((s) => !s)}
+          title={`${soundOn ? "Mute" : "Unmute"} sound effects (M)`}
+          aria-label={soundOn ? "Mute sound effects" : "Unmute sound effects"}
+          className="ml-auto flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3 font-bold hover:bg-white/20"
+        >
+          {soundOn ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6" />}
+          <span className="hidden sm:inline">{soundOn ? "Sound on" : "Sound off"}</span>
+        </button>
+        <button
+          onClick={toggleFullscreen}
+          title={`${fullscreen ? "Exit" : "Enter"} full screen (F)`}
+          aria-label={fullscreen ? "Exit full screen" : "Enter full screen"}
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
+        >
+          {fullscreen ? <Minimize className="h-6 w-6" /> : <Maximize className="h-6 w-6" />}
+        </button>
+      </header>
+      {body}
+    </div>
+  );
+}
