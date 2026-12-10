@@ -11,10 +11,12 @@ import Lobby from "./Lobby";
 import Podium from "./Podium";
 import QuestionView from "./QuestionView";
 import ResultView from "./ResultView";
-import { useHostData } from "./useHostData";
+import { LanguageSwitcher, useI18n } from "@/components/I18nProvider";
+import { SESSION_NOT_FOUND, useHostData } from "./useHostData";
 
 export default function HostView({ sessionId }: { sessionId: string }) {
   const { client } = useAdmin();
+  const { t } = useI18n();
   const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshRound, kick } =
     useHostData(client, sessionId);
   const [soundOn, setSoundOn] = useState(false); // muted by default; the choice is remembered
@@ -207,9 +209,9 @@ export default function HostView({ sessionId }: { sessionId: string }) {
   } else if (error || !session) {
     body = (
       <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center gap-4 text-center">
-        <p className="text-3xl font-black">{error || "Session not found."}</p>
+        <p className="text-3xl font-black">{!error || error === SESSION_NOT_FOUND ? t.host.notFound : error}</p>
         <Link href="/admin" className="rounded-2xl bg-white px-6 py-3 text-xl font-black text-violet-900">
-          Back to dashboard
+          {t.host.backToDashboard}
         </Link>
       </div>
     );
@@ -228,7 +230,7 @@ export default function HostView({ sessionId }: { sessionId: string }) {
   } else if (session.status === "finished") {
     body = <Podium participants={participants} questions={questions} answers={answers} pin={session.pin_code} />;
   } else if (!question) {
-    body = <p className="p-10 text-3xl font-black">This quiz has no question #{session.current_question_index + 1}.</p>;
+    body = <p className="p-10 text-3xl font-black">{t.host.noQuestion(session.current_question_index + 1)}</p>;
   } else if (session.status === "question_active") {
     body = (
       <QuestionView
@@ -262,34 +264,35 @@ export default function HostView({ sessionId }: { sessionId: string }) {
       <header className="flex h-16 items-center gap-3 px-4">
         <Link
           href="/admin"
-          title="Leave host screen"
-          aria-label="Leave host screen"
+          title={t.host.leave}
+          aria-label={t.host.leave}
           className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
         >
           <X className="h-6 w-6" />
         </Link>
         {session && status !== "waiting" && (
-          <span className="rounded-xl bg-white/10 px-4 py-2 font-mono text-xl font-bold">PIN {session.pin_code}</span>
+          <span className="rounded-xl bg-white/10 px-4 py-2 font-mono text-xl font-bold">{t.common.pin(session.pin_code)}</span>
         )}
         {actionError && <span className="rounded-xl bg-red-500 px-4 py-2 font-bold">{actionError}</span>}
         {!connected && (
           <span className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 font-bold text-slate-900">
-            <WifiOff className="h-5 w-5" /> Reconnecting…
+            <WifiOff className="h-5 w-5" /> {t.common.reconnecting}
           </span>
         )}
+        <LanguageSwitcher className="ml-auto" />
         <button
           onClick={() => setSoundOn((s) => !s)}
-          title={`${soundOn ? "Mute" : "Unmute"} sound effects (M)`}
-          aria-label={soundOn ? "Mute sound effects" : "Unmute sound effects"}
-          className="ml-auto flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3 font-bold hover:bg-white/20"
+          title={`${soundOn ? t.host.mute : t.host.unmute} (M)`}
+          aria-label={soundOn ? t.host.mute : t.host.unmute}
+          className="flex h-11 items-center gap-2 rounded-xl bg-white/10 px-3 font-bold hover:bg-white/20"
         >
           {soundOn ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6" />}
-          <span className="hidden sm:inline">{soundOn ? "Sound on" : "Sound off"}</span>
+          <span className="hidden sm:inline">{soundOn ? t.host.soundOn : t.host.soundOff}</span>
         </button>
         <button
           onClick={toggleFullscreen}
-          title={`${fullscreen ? "Exit" : "Enter"} full screen (F)`}
-          aria-label={fullscreen ? "Exit full screen" : "Enter full screen"}
+          title={`${fullscreen ? t.host.exitFullscreen : t.host.enterFullscreen} (F)`}
+          aria-label={fullscreen ? t.host.exitFullscreen : t.host.enterFullscreen}
           className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20"
         >
           {fullscreen ? <Minimize className="h-6 w-6" /> : <Maximize className="h-6 w-6" />}

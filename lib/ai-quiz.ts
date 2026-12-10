@@ -32,18 +32,7 @@ export type AiQuestion = {
 
 export type AiGenerateResponse = { questions: AiQuestion[]; skipped: number };
 
-/** Error codes returned by /api/generate-quiz → text for the teacher. */
-export const AI_ERROR_TEXT: Record<string, string> = {
-  unauthorized: "Your admin session has expired. Log out and log in again.",
-  invalid_request: "Some settings are invalid. Check the form and try again.",
-  ai_not_configured: "AI is not set up: add OPENROUTER_API_KEY to .env.local and restart the server.",
-  ai_auth: "OpenRouter rejected the API key. Check OPENROUTER_API_KEY.",
-  ai_no_credits: "Your OpenRouter balance is empty. Top it up at openrouter.ai.",
-  ai_rate_limited: "Too many requests to the AI right now. Wait a minute and try again.",
-  ai_timeout: "The AI took too long to answer. Try fewer questions.",
-  ai_bad_output: "The AI returned questions in a broken format. Try again.",
-  ai_failed: "The AI request failed. Try again in a moment.",
-};
+// Error codes returned by /api/generate-quiz are translated in lib/i18n/dict.tsx (ai.errors).
 
 const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];

@@ -17,8 +17,16 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { TIME_OPTIONS, imageFileToDataUrl, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
+import { TIME_OPTIONS, imageFileToDataUrl, validateDraft, type DraftError, type QuestionDraft } from "@/lib/quiz-utils";
+import { errorText, useI18n } from "@/components/I18nProvider";
+import type { Dict } from "@/lib/i18n/dict";
 import { OPTION_STYLES } from "./option-styles";
+
+function draftErrorText(t: Dict, e: DraftError): string {
+  if (e === "question") return t.card.errors.question;
+  if (e === "correct") return t.card.errors.correct;
+  return t.card.errors.option(e.option);
+}
 
 type Props = {
   index: number;
@@ -50,6 +58,7 @@ function QuestionCard({
   autoFocus,
   dragHandleProps,
 }: Props) {
+  const { t } = useI18n();
   const errors = validateDraft(q);
   const root = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -63,7 +72,7 @@ function QuestionCard({
     try {
       onChange({ ...q, image_url: await imageFileToDataUrl(file) });
     } catch (err) {
-      setImgError(err instanceof Error ? err.message : "Could not add the image.");
+      setImgError(errorText(t, err, t.card.imageFailed));
     } finally {
       setImgBusy(false);
     }
@@ -128,13 +137,13 @@ function QuestionCard({
             {index + 1}
           </span>
           <span className={`min-w-0 flex-1 truncate font-bold ${q.question_text.trim() ? "" : "text-slate-400"}`}>
-            {q.question_text.trim() || "Empty question"}
+            {q.question_text.trim() || t.card.empty}
           </span>
-          {q.image_url && <ImageIcon className="h-4 w-4 shrink-0 text-violet-500" aria-label="Has image" />}
-          <span className="hidden shrink-0 text-sm font-bold text-slate-400 sm:inline">{q.time_limit}s</span>
+          {q.image_url && <ImageIcon className="h-4 w-4 shrink-0 text-violet-500" aria-label={t.card.hasImage} />}
+          <span className="hidden shrink-0 text-sm font-bold text-slate-400 sm:inline">{t.common.seconds(q.time_limit)}</span>
           {errors.length ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-700">
-              <AlertTriangle className="h-3.5 w-3.5" /> Fix
+              <AlertTriangle className="h-3.5 w-3.5" /> {t.card.fix}
             </span>
           ) : (
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-extrabold text-emerald-700">
@@ -144,11 +153,11 @@ function QuestionCard({
           <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
         </button>
         {onDuplicate && (
-          <IconBtn label="Duplicate question" onClick={onDuplicate}>
+          <IconBtn label={t.card.duplicate} onClick={onDuplicate}>
             <Copy className="h-4 w-4" />
           </IconBtn>
         )}
-        <IconBtn label="Remove question" danger onClick={onRemove}>
+        <IconBtn label={t.card.remove} danger onClick={onRemove}>
           <Trash2 className="h-4 w-4" />
         </IconBtn>
       </div>
@@ -170,35 +179,35 @@ function QuestionCard({
         </span>
         {correctLabel ? (
           <span className="flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-sm font-extrabold text-emerald-700">
-            <Check className="h-4 w-4" strokeWidth={4} /> Correct: {correctLabel}
+            <Check className="h-4 w-4" strokeWidth={4} /> {t.card.correct(correctLabel)}
           </span>
         ) : (
           <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-extrabold text-amber-700">
-            Pick the correct answer
+            {t.card.pickCorrect}
           </span>
         )}
         <div className="ml-auto flex gap-1">
           {onMove && (
             <>
-              <IconBtn label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
+              <IconBtn label={t.card.moveUp} disabled={index === 0} onClick={() => onMove(-1)}>
                 <ArrowUp className="h-4 w-4" />
               </IconBtn>
-              <IconBtn label="Move down" disabled={index === total - 1} onClick={() => onMove(1)}>
+              <IconBtn label={t.card.moveDown} disabled={index === total - 1} onClick={() => onMove(1)}>
                 <ArrowDown className="h-4 w-4" />
               </IconBtn>
             </>
           )}
           {onDuplicate && (
-            <IconBtn label="Duplicate question" onClick={onDuplicate}>
+            <IconBtn label={t.card.duplicate} onClick={onDuplicate}>
               <Copy className="h-4 w-4" />
             </IconBtn>
           )}
           {onToggle && (
-            <IconBtn label="Collapse" onClick={onToggle}>
+            <IconBtn label={t.card.collapse} onClick={onToggle}>
               <ChevronUp className="h-4 w-4" />
             </IconBtn>
           )}
-          <IconBtn label="Remove question" danger onClick={onRemove}>
+          <IconBtn label={t.card.remove} danger onClick={onRemove}>
             <Trash2 className="h-4 w-4" />
           </IconBtn>
         </div>
@@ -209,7 +218,7 @@ function QuestionCard({
         value={q.question_text}
         onChange={(e) => onChange({ ...q, question_text: e.target.value })}
         rows={2}
-        placeholder="Type your question…  (Enter → next field)"
+        placeholder={t.card.questionPlaceholder}
         className="w-full resize-none rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-3 text-lg font-bold outline-none focus:border-violet-400"
       />
 
@@ -226,12 +235,12 @@ function QuestionCard({
       {q.image_url ? (
         <div className="relative mt-3 flex justify-center rounded-2xl bg-slate-50 p-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- data URL, nothing for next/image to optimise */}
-          <img src={q.image_url} alt="Question image" className="max-h-56 rounded-xl object-contain" />
+          <img src={q.image_url} alt={t.card.imageAlt} className="max-h-56 rounded-xl object-contain" />
           <div className="absolute right-3 top-3 flex gap-1">
-            <IconBtn label="Replace image" onClick={() => fileInput.current?.click()}>
+            <IconBtn label={t.card.replaceImage} onClick={() => fileInput.current?.click()}>
               <ImagePlus className="h-4 w-4" />
             </IconBtn>
-            <IconBtn label="Remove image" danger onClick={() => onChange({ ...q, image_url: null })}>
+            <IconBtn label={t.card.removeImage} danger onClick={() => onChange({ ...q, image_url: null })}>
               <X className="h-4 w-4" />
             </IconBtn>
           </div>
@@ -249,7 +258,7 @@ function QuestionCard({
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-4 border-dashed border-slate-200 px-4 py-3 text-sm font-extrabold text-slate-500 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700 disabled:opacity-60"
         >
           {imgBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
-          {imgBusy ? "Adding image…" : "Add image (optional) — click, drop or paste"}
+          {imgBusy ? t.card.addingImage : t.card.addImage}
         </button>
       )}
       {imgError && <p className="mt-2 text-sm font-semibold text-answer-red">{imgError}</p>}
@@ -275,13 +284,13 @@ function QuestionCard({
                   options[i] = e.target.value;
                   onChange({ ...q, options });
                 }}
-                placeholder={`Option ${s.label}`}
+                placeholder={t.card.option(s.label)}
                 className="min-w-0 flex-1 rounded-xl bg-white/95 px-3 py-2 font-semibold text-slate-900 outline-none placeholder:text-slate-400"
               />
               <button
                 type="button"
-                title={`Mark as correct (Alt+${i + 1})`}
-                aria-label={`Mark option ${s.label} as correct`}
+                title={t.card.markCorrectTitle(i + 1)}
+                aria-label={t.card.markCorrectAria(s.label)}
                 aria-pressed={correct}
                 onClick={() => onChange({ ...q, correct_option_index: i })}
                 className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border-2 border-white px-2 text-xs font-extrabold transition ${
@@ -289,7 +298,7 @@ function QuestionCard({
                 }`}
               >
                 <Check className="h-5 w-5" strokeWidth={4} />
-                {correct && <span className="pr-1">Correct</span>}
+                {correct && <span className="pr-1">{t.card.correctBadge}</span>}
               </button>
             </div>
           );
@@ -298,21 +307,21 @@ function QuestionCard({
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Clock className="h-5 w-5 text-slate-400" />
-        {TIME_OPTIONS.map((t) => (
+        {TIME_OPTIONS.map((sec) => (
           <button
-            key={t}
+            key={sec}
             type="button"
-            onClick={() => onChange({ ...q, time_limit: t })}
+            onClick={() => onChange({ ...q, time_limit: sec })}
             className={`rounded-xl px-3 py-1.5 text-sm font-extrabold transition ${
-              q.time_limit === t ? "bg-violet-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-violet-100"
+              q.time_limit === sec ? "bg-violet-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-violet-100"
             }`}
           >
-            {t}s
+            {t.common.seconds(sec)}
           </button>
         ))}
         {onAddNext && (
           <span className="ml-auto hidden text-xs font-semibold text-slate-400 lg:inline">
-            Enter: next field · Ctrl+Enter: new question · Alt+1–4: correct answer
+            {t.card.shortcuts}
           </span>
         )}
       </div>
@@ -320,7 +329,7 @@ function QuestionCard({
       {errors.length > 0 && (
         <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          {errors.join(" · ")}
+          {errors.map((e) => draftErrorText(t, e)).join(" · ")}
         </p>
       )}
     </div>
@@ -328,11 +337,12 @@ function QuestionCard({
 }
 
 function DragHandle({ onPointerDown }: { onPointerDown: (e: React.PointerEvent) => void }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
-      title="Drag to reorder"
-      aria-label="Drag to reorder"
+      title={t.card.drag}
+      aria-label={t.card.drag}
       onPointerDown={onPointerDown}
       className="flex h-9 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-violet-700 active:cursor-grabbing"
     >

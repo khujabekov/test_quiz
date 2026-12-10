@@ -4,6 +4,7 @@ import { memo } from "react";
 import { useTimeLeft } from "@/lib/timing";
 import type { SessionQuestion } from "@/types/quiz";
 import { HOST_OPTIONS } from "@/components/host/host-styles";
+import { useI18n } from "@/components/I18nProvider";
 
 /** Only this bar re-renders while the clock runs; the four big buttons stay put. */
 function TimerBar({ deadline, total }: { deadline: number | null; total: number }) {
@@ -35,11 +36,12 @@ export default memo(function AnswerScreen({
   disabled: boolean;
   onPick: (i: number) => void;
 }) {
+  const { t } = useI18n();
   return (
     <main className="flex h-dvh flex-col gap-3 p-3">
       <div className="flex items-center gap-3">
         <span className="rounded-xl bg-white px-3 py-1.5 text-lg font-black text-violet-800">
-          Q{question.order_index + 1}
+          {t.play.questionShort(question.order_index + 1)}
         </span>
         <TimerBar deadline={deadline} total={question.time_limit} />
       </div>

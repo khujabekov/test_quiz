@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { createAdminClient, verifyAdminPin, type AppSupabaseClient } from "@/lib/supabase";
+import { LanguageSwitcher, useI18n } from "@/components/I18nProvider";
 
 type AdminCtx = { client: AppSupabaseClient; pin: string; logout: () => void };
 const Ctx = createContext<AdminCtx | null>(null);
@@ -20,6 +21,7 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
+  const { t } = useI18n();
 
   // Restore a PIN remembered for this browser tab.
   useEffect(() => {
@@ -41,14 +43,12 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
   async function login(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (input !== process.env.NEXT_PUBLIC_ADMIN_PIN) return setError("Wrong PIN. Try again!");
+    if (input !== process.env.NEXT_PUBLIC_ADMIN_PIN) return setError(t.login.wrongPin);
     setChecking(true);
     const ok = await verifyAdminPin(input);
     setChecking(false);
     if (!ok) {
-      return setError(
-        "PIN matches .env.local but not the database. Update app_config.admin_pin_sha256 (see .env.example)."
-      );
+      return setError(t.login.dbMismatch);
     }
     sessionStorage.setItem(STORAGE_KEY, input);
     setPin(input);
@@ -64,7 +64,8 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
 
   if (!client || !pin) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="relative flex min-h-screen items-center justify-center p-4">
+        <LanguageSwitcher tone="dark" className="absolute right-4 top-4" />
         <form
           onSubmit={login}
           className="w-full max-w-sm rounded-3xl border-4 border-white bg-white p-8 text-center shadow-[0_8px_0_0_#6d28d9]"
@@ -72,14 +73,14 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-600 text-white">
             <Lock className="h-8 w-8" />
           </div>
-          <h1 className="text-2xl font-extrabold">Teacher login</h1>
-          <p className="mb-5 mt-1 text-sm text-slate-500">Enter the admin PIN to continue</p>
+          <h1 className="text-2xl font-extrabold">{t.login.title}</h1>
+          <p className="mb-5 mt-1 text-sm text-slate-500">{t.login.subtitle}</p>
           <input
             type="password"
             autoFocus
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="PIN"
+            placeholder={t.login.placeholder}
             className="w-full rounded-2xl border-4 border-slate-200 px-4 py-3 text-center text-2xl font-bold tracking-widest outline-none focus:border-violet-500"
           />
           {error && <p className="mt-3 text-sm font-semibold text-answer-red">{error}</p>}
@@ -87,7 +88,7 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
             disabled={!input || checking}
             className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 py-3 text-lg font-extrabold text-white shadow-[0_5px_0_0_#4c1d95] transition active:translate-y-1 active:shadow-none disabled:opacity-50"
           >
-            {checking && <Loader2 className="h-5 w-5 animate-spin" />} Let&apos;s go!
+            {checking && <Loader2 className="h-5 w-5 animate-spin" />} {t.login.submit}
           </button>
         </form>
       </div>

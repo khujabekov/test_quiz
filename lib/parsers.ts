@@ -1,3 +1,4 @@
+import type { Dict } from "./i18n/dict";
 import { newDraft, snapTime, type QuestionDraft } from "./quiz-utils";
 
 /*
@@ -141,7 +142,7 @@ function readFile<T extends string | ArrayBuffer>(file: File, mode: "text" | "bu
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as T);
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read the file"));
+    reader.onerror = () => reject(reader.error ?? new Error("read_failed"));
     if (mode === "text") reader.readAsText(file);
     else reader.readAsArrayBuffer(file);
   });
@@ -153,7 +154,7 @@ export async function parseQuizFile(file: File): Promise<QuestionDraft[]> {
   if (ext === "txt") return parseText(await readFile<string>(file, "text"));
   if (ext === "docx") return parseDocx(await readFile<ArrayBuffer>(file, "buffer"));
   if (ext === "xlsx") return parseXlsx(await readFile<ArrayBuffer>(file, "buffer"));
-  throw new Error("Unsupported file type. Use .txt, .docx or .xlsx");
+  throw new Error("unsupported_quiz_file");
 }
 
 /** Plain text of a .txt / .docx file (lesson material for the AI generator). */
@@ -165,33 +166,12 @@ export async function readLessonText(file: File): Promise<string> {
     const { value } = await mammoth.extractRawText({ arrayBuffer: await readFile<ArrayBuffer>(file, "buffer") });
     return value;
   }
-  throw new Error("Unsupported file type. Use .txt or .docx");
+  throw new Error("unsupported_lesson_file");
 }
 
-// ---- Sample templates ----------------------------------------------------
+// ---- Sample templates (text comes from the UI language) -------------------
 
-export const SAMPLE_TXT = `What is 2 + 2?
-A) 3
-*B) 4
-C) 5
-D) 6
-Time: 10
-
-Which planet is known as the Red Planet?
-A) Venus
-B) Jupiter
-C) Mars
-D) Saturn
-Answer: C
-Time: 20
-
-What is the capital of France?
-A) Rome
-B) Paris
-C) Madrid
-D) Berlin
-Answer: B
-`;
+type Templates = Dict["templates"];
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -202,20 +182,15 @@ function download(blob: Blob, name: string) {
   URL.revokeObjectURL(url);
 }
 
-export function downloadTxtTemplate() {
-  download(new Blob([SAMPLE_TXT], { type: "text/plain;charset=utf-8" }), "quiz-template.txt");
+export function downloadTxtTemplate(tpl: Templates) {
+  download(new Blob([tpl.txt], { type: "text/plain;charset=utf-8" }), "quiz-template.txt");
 }
 
-export async function downloadXlsxTemplate() {
+export async function downloadXlsxTemplate(tpl: Templates) {
   const XLSX = await import("xlsx");
-  const ws = XLSX.utils.aoa_to_sheet([
-    ["Question", "Option A", "Option B", "Option C", "Option D", "Correct (A/B/C/D)", "Time (optional)"],
-    ["What is 2 + 2?", "3", "4", "5", "6", "B", 10],
-    ["Which planet is known as the Red Planet?", "Venus", "Jupiter", "Mars", "Saturn", "C", 20],
-    ["What is the capital of France?", "Rome", "Paris", "Madrid", "Berlin", "B", ""],
-  ]);
+  const ws = XLSX.utils.aoa_to_sheet([tpl.xlsxHeader, ...tpl.rows]);
   ws["!cols"] = [{ wch: 44 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 18 }, { wch: 16 }];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Questions");
+  XLSX.utils.book_append_sheet(wb, ws, tpl.sheet);
   XLSX.writeFile(wb, "quiz-template.xlsx");
 }

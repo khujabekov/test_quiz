@@ -7,6 +7,7 @@ import { FileSpreadsheet, FileText, Home, Trophy } from "lucide-react";
 import { exportCsv, exportXlsx } from "@/lib/export-results";
 import { rankParticipants } from "@/lib/leaderboard";
 import type { Answer, Participant, Question } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
 
 const PLACES = [
   { rank: 2, height: "h-48 lg:h-64", color: "bg-slate-300", medal: "🥈", delay: 0.6 },
@@ -25,6 +26,7 @@ export default function Podium({
   answers: Answer[];
   pin: string;
 }) {
+  const { t, locale } = useI18n();
   const ranked = rankParticipants(participants);
   const rest = ranked.slice(3);
 
@@ -52,7 +54,7 @@ export default function Podium({
   return (
     <div className="flex min-h-[calc(100vh-4rem)] flex-col items-center gap-6 p-6 lg:p-10">
       <h1 className="flex items-center gap-4 text-5xl font-black lg:text-7xl">
-        <Trophy className="h-14 w-14 text-amber-300 lg:h-20 lg:w-20" /> Final Results
+        <Trophy className="h-14 w-14 text-amber-300 lg:h-20 lg:w-20" /> {t.podium.title}
       </h1>
 
       <div className="flex flex-1 items-end justify-center gap-4 lg:gap-8">
@@ -69,7 +71,7 @@ export default function Podium({
                 >
                   <div className="text-5xl">{pl.medal}</div>
                   <p className="max-w-full truncate text-3xl font-black lg:text-4xl">{p.nickname}</p>
-                  <p className="text-2xl font-bold text-amber-200">{p.score.toLocaleString()}</p>
+                  <p className="text-2xl font-bold text-amber-200">{p.score.toLocaleString(locale)}</p>
                 </motion.div>
               )}
               <motion.div
@@ -90,24 +92,24 @@ export default function Podium({
         <ul className="flex max-w-5xl flex-wrap justify-center gap-3">
           {rest.map((p) => (
             <li key={p.id} className="rounded-2xl bg-white/15 px-4 py-2 text-xl font-bold">
-              {p.rank}. {p.nickname} <span className="text-amber-200">{p.score.toLocaleString()}</span>
+              {p.rank}. {p.nickname} <span className="text-amber-200">{p.score.toLocaleString(locale)}</span>
             </li>
           ))}
         </ul>
       )}
 
       <div className="flex flex-wrap justify-center gap-4">
-        <ExportBtn onClick={() => exportCsv(participants, questions, answers, pin)} icon={<FileText className="h-7 w-7" />}>
-          Export CSV
+        <ExportBtn onClick={() => exportCsv(participants, questions, answers, pin, t.export)} icon={<FileText className="h-7 w-7" />}>
+          {t.podium.exportCsv}
         </ExportBtn>
-        <ExportBtn onClick={() => exportXlsx(participants, questions, answers, pin)} icon={<FileSpreadsheet className="h-7 w-7" />}>
-          Export Excel
+        <ExportBtn onClick={() => exportXlsx(participants, questions, answers, pin, t.export)} icon={<FileSpreadsheet className="h-7 w-7" />}>
+          {t.podium.exportExcel}
         </ExportBtn>
         <Link
           href="/admin"
           className="flex items-center gap-3 rounded-3xl bg-white/15 px-8 py-4 text-2xl font-black hover:bg-white/25"
         >
-          <Home className="h-7 w-7" /> Dashboard
+          <Home className="h-7 w-7" /> {t.podium.dashboard}
         </Link>
       </div>
     </div>

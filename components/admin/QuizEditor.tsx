@@ -7,6 +7,7 @@ import { Reorder, useDragControls } from "framer-motion";
 import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Clock, Loader2, Plus, Save, Sparkles, UploadCloud } from "lucide-react";
 import { TIME_OPTIONS, newDraft, uuid, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import type { QuestionInsert } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
 import { useAdmin } from "./AdminProvider";
 import AiGenerateModal from "./AiGenerateModal";
 import ImportModal from "./ImportModal";
@@ -77,6 +78,7 @@ function SortableQuestion({
 export default function QuizEditor({ quizId }: { quizId: string | null }) {
   const { client } = useAdmin();
   const router = useRouter();
+  const { t: tr } = useI18n();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([]);
@@ -107,7 +109,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
           client.from("questions").select("*").eq("quiz_id", quizId).order("order_index"),
         ]);
         if (quiz.error || rows.error) {
-          setError(quiz.error?.message ?? rows.error?.message ?? "Failed to load quiz");
+          setError(quiz.error?.message ?? rows.error?.message ?? tr.editor.loadFailed);
           setLoading(false);
           return;
         }
@@ -137,6 +139,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       setReady(true);
       setLoading(false);
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the load-error text needn't re-trigger loading
   }, [client, quizId, draftKey]);
 
   // Autosave the work in progress (debounced) until the quiz is saved.
@@ -244,16 +247,14 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
 
   async function save() {
     setError("");
-    if (!title.trim()) return setError("Give your quiz a title.");
-    if (questions.length === 0) return setError("Add at least one question.");
+    if (!title.trim()) return setError(tr.editor.needTitle);
+    if (questions.length === 0) return setError(tr.editor.needQuestion);
     const badList = questions.map((q, i) => (validateDraft(q).length > 0 ? i : -1)).filter((i) => i >= 0);
     if (badList.length > 0) {
       const first = questions[badList[0]];
       setOpenIds((cur) => new Set(cur).add(first.id));
       setTimeout(() => document.getElementById(`q-${first.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
-      return setError(
-        `Question ${badList[0] + 1} needs fixing` + (badList.length > 1 ? ` (+${badList.length - 1} more)` : "") + "."
-      );
+      return setError(tr.editor.needsFixing(badList[0] + 1, badList.length - 1));
     }
 
     setSaving(true);
@@ -289,7 +290,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       }
       router.push("/admin");
     } catch (e) {
-      setError(e instanceof Error ? e.message : (e as { message?: string }).message ?? "Save failed");
+      setError(e instanceof Error ? e.message : (e as { message?: string }).message ?? tr.editor.saveFailed);
       setSaving(false);
     }
   }
@@ -305,73 +306,73 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
   return (
     <main className="mx-auto max-w-4xl p-4 pb-32 sm:p-8 sm:pb-40">
       <Link href="/admin" className="mb-4 inline-flex items-center gap-1 font-extrabold text-violet-700 hover:underline">
-        <ArrowLeft className="h-5 w-5" /> All quizzes
+        <ArrowLeft className="h-5 w-5" /> {tr.common.allQuizzes}
       </Link>
-      <h1 className="mb-5 text-3xl font-black">{quizId ? "Edit quiz" : "New quiz"}</h1>
+      <h1 className="mb-5 text-3xl font-black">{quizId ? tr.editor.editTitle : tr.editor.newTitle}</h1>
 
       <div className="rounded-3xl bg-white p-5 shadow-sm">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Quiz title"
+          placeholder={tr.editor.titlePlaceholder}
           className="w-full rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-3 text-xl font-extrabold outline-none focus:border-violet-400"
         />
         <input
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Description (optional)"
+          placeholder={tr.editor.descriptionPlaceholder}
           className="mt-3 w-full rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-2.5 font-semibold outline-none focus:border-violet-400"
         />
       </div>
 
       {draftFound && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-100 px-4 py-3 font-bold text-amber-900">
-          <span className="min-w-0 flex-1">You have an unsaved draft of this quiz ({draftFound.questions.length} questions).</span>
+          <span className="min-w-0 flex-1">{tr.editor.draftFound(draftFound.questions.length)}</span>
           <button onClick={restoreDraft} className="rounded-xl bg-amber-500 px-4 py-2 font-extrabold text-white hover:bg-amber-600">
-            Restore draft
+            {tr.editor.restore}
           </button>
           <button onClick={discardDraft} className="rounded-xl bg-white px-4 py-2 font-extrabold text-slate-600 hover:bg-slate-100">
-            Discard
+            {tr.editor.discard}
           </button>
         </div>
       )}
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <h2 className="text-xl font-black">Questions ({questions.length})</h2>
+        <h2 className="text-xl font-black">{tr.editor.questions(questions.length)}</h2>
         {questions.length > 1 && (
           <button
             onClick={() => setOpenIds(allOpen ? new Set() : new Set(questions.map((q) => q.id)))}
             className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-extrabold text-violet-700 shadow-sm hover:bg-violet-50"
           >
             {allOpen ? <ChevronsDownUp className="h-4 w-4" /> : <ChevronsUpDown className="h-4 w-4" />}
-            {allOpen ? "Collapse all" : "Expand all"}
+            {allOpen ? tr.editor.collapseAll : tr.editor.expandAll}
           </button>
         )}
         <button
           onClick={() => setShowAi(true)}
           className="ml-auto flex items-center gap-2 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-violet-600 px-4 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#4c1d95] transition active:translate-y-1 active:shadow-none"
         >
-          <Sparkles className="h-5 w-5" /> Generate with AI
+          <Sparkles className="h-5 w-5" /> {tr.editor.generateAi}
         </button>
         <button
           onClick={() => setShowImport(true)}
           className="flex items-center gap-2 rounded-2xl bg-answer-blue px-4 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#0d4c96] transition active:translate-y-1 active:shadow-none"
         >
-          <UploadCloud className="h-5 w-5" /> Paste / import
+          <UploadCloud className="h-5 w-5" /> {tr.editor.import}
         </button>
       </div>
 
       {questions.length > 1 && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-2 shadow-sm">
           <Clock className="h-5 w-5 text-slate-400" />
-          <span className="text-sm font-bold text-slate-500">Set time for all questions:</span>
+          <span className="text-sm font-bold text-slate-500">{tr.editor.setAllTimes}</span>
           {TIME_OPTIONS.map((t) => (
             <button
               key={t}
               onClick={() => setAllTimes(t)}
               className="rounded-xl bg-slate-100 px-3 py-1 text-sm font-extrabold text-slate-600 hover:bg-violet-100 hover:text-violet-700"
             >
-              {t}s
+              {tr.common.seconds(t)}
             </button>
           ))}
         </div>
@@ -395,7 +396,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
         onClick={() => insertQuestion(questions.length - 1, newDraft({ time_limit: questions.at(-1)?.time_limit }), questions.at(-1)?.id)}
         className="mt-5 flex w-full items-center justify-center gap-2 rounded-3xl border-4 border-dashed border-violet-300 py-4 text-lg font-extrabold text-violet-700 hover:bg-violet-50"
       >
-        <Plus className="h-6 w-6" /> Add question
+        <Plus className="h-6 w-6" /> {tr.editor.addQuestion}
       </button>
 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t-4 border-white bg-white/90 p-3 backdrop-blur">
@@ -406,7 +407,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
             disabled={saving}
             className="flex items-center gap-2 rounded-2xl bg-answer-green px-6 py-3 text-lg font-extrabold text-white shadow-[0_5px_0_0_#1b6008] transition active:translate-y-1 active:shadow-none disabled:opacity-50"
           >
-            {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />} Save quiz
+            {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />} {tr.editor.save}
           </button>
         </div>
       </div>

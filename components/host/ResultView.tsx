@@ -5,16 +5,18 @@ import { animate, AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Check, ChevronDown, ChevronUp, Flag, Flame, Minus, X } from "lucide-react";
 import type { LeaderRow } from "@/lib/leaderboard";
 import type { Answer, Question } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
 import { HOST_OPTIONS } from "./host-styles";
 
 function AnimatedNumber({ value }: { value: number }) {
+  const { locale } = useI18n();
   const [shown, setShown] = useState(value);
   useEffect(() => {
     const controls = animate(shown, value, { duration: 1, onUpdate: (v) => setShown(Math.round(v)) });
     return () => controls.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
-  return <>{shown.toLocaleString()}</>;
+  return <>{shown.toLocaleString(locale)}</>;
 }
 
 function RankChange({ delta }: { delta: number }) {
@@ -47,6 +49,7 @@ export default function ResultView({
   advancing: boolean;
   onNext: () => void;
 }) {
+  const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
   const counts = [0, 0, 0, 0];
   for (const a of roundAnswers) counts[a.selected_option_index]++;
@@ -59,7 +62,7 @@ export default function ResultView({
     <div className="flex min-h-[calc(100vh-4rem)] flex-col gap-6 p-6 lg:p-10">
       <div className="rounded-3xl bg-white px-8 py-5 text-center shadow-xl">
         <p className="text-lg font-bold text-violet-600">
-          Question {index + 1} of {total}
+          {t.result.questionOf(index + 1, total)}
         </p>
         <h2 className="text-2xl font-black text-slate-900 lg:text-4xl">{question.question_text}</h2>
       </div>
@@ -68,10 +71,10 @@ export default function ResultView({
         {/* Bar chart */}
         <section className="flex flex-col rounded-3xl bg-black/25 p-6">
           <div className="mb-4 flex items-baseline gap-3">
-            <h3 className="text-2xl font-black">Answers</h3>
+            <h3 className="text-2xl font-black">{t.result.answers}</h3>
             {answeredTotal > 0 && (
               <span className="ml-auto text-xl font-bold text-white/80">
-                <span className="text-emerald-300">{correctPct}%</span> correct
+                <span className="text-emerald-300">{correctPct}%</span> {t.result.correct}
               </span>
             )}
           </div>
@@ -113,13 +116,13 @@ export default function ResultView({
         {/* Leaderboard */}
         <section className="flex flex-col rounded-3xl bg-black/25 p-6">
           <div className="mb-4 flex items-center">
-            <h3 className="text-2xl font-black">Leaderboard</h3>
+            <h3 className="text-2xl font-black">{t.result.leaderboard}</h3>
             {rows.length > 5 && (
               <button
                 onClick={() => setShowAll((s) => !s)}
                 className="ml-auto rounded-xl bg-white/15 px-4 py-1.5 text-lg font-bold hover:bg-white/25"
               >
-                {showAll ? "Top 5" : `Show all ${rows.length}`}
+                {showAll ? t.result.top5 : t.result.showAll(rows.length)}
               </button>
             )}
           </div>
@@ -144,13 +147,13 @@ export default function ResultView({
                   </span>
                   <span className="min-w-0 flex-1 truncate text-2xl font-extrabold">{r.nickname}</span>
                   {r.streak >= 2 && (
-                    <span className="flex items-center text-xl font-black text-orange-500" title={`${r.streak} correct in a row`}>
+                    <span className="flex items-center text-xl font-black text-orange-500" title={t.result.streak(r.streak)}>
                       <Flame className="h-6 w-6 fill-orange-400" />
                       {r.streak}
                     </span>
                   )}
                   {r.correct === null ? (
-                    <span className="text-sm font-bold text-slate-400">no answer</span>
+                    <span className="text-sm font-bold text-slate-400">{t.result.noAnswer}</span>
                   ) : r.correct ? (
                     <span className="text-2xl font-black text-emerald-600">+{r.gained}</span>
                   ) : (
@@ -175,11 +178,11 @@ export default function ResultView({
         >
           {isLast ? (
             <>
-              <Flag className="h-8 w-8" /> Finish Quiz
+              <Flag className="h-8 w-8" /> {t.result.finish}
             </>
           ) : (
             <>
-              Next Question <ArrowRight className="h-8 w-8" />
+              {t.result.next} <ArrowRight className="h-8 w-8" />
             </>
           )}
         </button>

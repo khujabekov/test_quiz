@@ -7,6 +7,7 @@ import { clearPlayer, loadPlayer, savePlayer, type StoredPlayer } from "@/lib/pl
 import { submitAnswer, SubmitError, supabase } from "@/lib/supabase";
 import { questionDeadline, useClockOffset, usePassed, useWakeLock, vibrate } from "@/lib/timing";
 import type { MyAnswer, Participant, Session, SessionQuestion } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
 import AnswerScreen from "./AnswerScreen";
 import JoinScreen from "./JoinScreen";
 import {
@@ -23,6 +24,7 @@ type SendState = "idle" | "sending" | "sent" | "late";
 
 export default function PlayView() {
   const pinParam = useSearchParams().get("pin");
+  const { t } = useI18n();
   const lockedPin = pinParam && /^\d{6}$/.test(pinParam) ? pinParam : null;
 
   const [me, setMe] = useState<StoredPlayer | null>(null);
@@ -222,7 +224,7 @@ export default function PlayView() {
       else {
         setSelected(null); // network / server problem: allow retry
         setSend("idle");
-        setError("Could not send — tap again!");
+        setError(t.play.sendFailed);
       }
     }
   }
@@ -233,7 +235,7 @@ export default function PlayView() {
   // ---- Render ------------------------------------------------------------
   const banner = !connected && me && session && (
     <div className="fixed inset-x-0 top-0 z-50 bg-amber-500 py-1 text-center text-sm font-bold text-slate-900">
-      Reconnecting…
+      {t.common.reconnecting}
     </div>
   );
   const renderScreen = (): React.ReactNode => {
@@ -241,11 +243,11 @@ export default function PlayView() {
     if (ended) {
       return (
         <Message
-          title="You left the game"
-          text="Scan the QR code again to rejoin."
+          title={t.play.leftTitle}
+          text={t.play.leftText}
           action={
             <button onClick={() => setEnded(false)} className="rounded-2xl bg-white px-6 py-3 text-xl font-black text-violet-800">
-              Join another game
+              {t.play.joinAnother}
             </button>
           }
         />

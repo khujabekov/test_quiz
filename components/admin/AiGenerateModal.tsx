@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import { FileText, Loader2, RefreshCw, Sparkles, X } from "lucide-react";
 import {
-  AI_ERROR_TEXT,
   AI_LANGUAGES,
   AI_MAX_QUESTIONS,
   AI_MAX_SOURCE_CHARS,
@@ -15,6 +14,7 @@ import {
 } from "@/lib/ai-quiz";
 import { readLessonText } from "@/lib/parsers";
 import { DEFAULT_TIME, TIME_OPTIONS, newDraft, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
+import { errorText, useI18n } from "@/components/I18nProvider";
 import { useAdmin } from "./AdminProvider";
 import QuestionCard from "./QuestionCard";
 
@@ -25,11 +25,11 @@ type Props = {
 };
 
 const COUNTS = [5, 10, 15, 20, 25, 30].filter((n) => n <= AI_MAX_QUESTIONS);
-const DIFFICULTY_LABELS: Record<AiDifficulty, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 const LANGUAGE_LABELS: Record<AiLanguage, string> = { uz: "O‘zbekcha", ru: "Русский", en: "English" };
 
 export default function AiGenerateModal({ onClose, onImport }: Props) {
   const { pin } = useAdmin();
+  const { t, locale } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
   const [topic, setTopic] = useState("");
   const [grade, setGrade] = useState("");
@@ -51,14 +51,14 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
     setError("");
     try {
       const text = (await readLessonText(file)).trim();
-      if (!text) throw new Error("This file has no text.");
+      if (!text) throw new Error(t.ai.noText);
       setSourceText(text.slice(0, AI_MAX_SOURCE_CHARS));
       setSourceName(file.name);
       if (text.length > AI_MAX_SOURCE_CHARS) {
-        setNotice(`The file is long: only the first ${AI_MAX_SOURCE_CHARS.toLocaleString()} characters will be used.`);
+        setNotice(t.ai.longFile(AI_MAX_SOURCE_CHARS.toLocaleString(locale)));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not read the file");
+      setError(errorText(t, e, t.ai.readFailed));
     } finally {
       if (fileRef.current) fileRef.current.value = "";
     }
@@ -77,14 +77,14 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
       });
       const data = (await res.json().catch(() => ({}))) as Partial<AiGenerateResponse> & { error?: string };
       if (!res.ok || !data.questions) {
-        throw new Error(AI_ERROR_TEXT[data.error ?? ""] ?? AI_ERROR_TEXT.ai_failed);
+        throw new Error(t.ai.errors[data.error ?? ""] ?? t.ai.errors.ai_failed);
       }
       setDrafts(data.questions.map((q) => newDraft({ ...q, options: [...q.options], time_limit: time })));
       if (data.questions.length < count) {
-        setNotice(`The AI made ${data.questions.length} usable question(s) out of ${count}. You can generate again or add the rest by hand.`);
+        setNotice(t.ai.partial(data.questions.length, count));
       }
     } catch (e) {
-      setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "No connection to the server.");
+      setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : t.ai.noConnection);
     } finally {
       setBusy(false);
     }
@@ -100,12 +100,12 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
             <Sparkles className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-xl font-extrabold">Generate with AI</h2>
-            <p className="text-sm text-slate-500">Choose the settings. You review every question before it is added.</p>
+            <h2 className="text-xl font-extrabold">{t.ai.title}</h2>
+            <p className="text-sm text-slate-500">{t.ai.subtitle}</p>
           </div>
           <button
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t.common.close}
             className="ml-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white text-slate-500 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
@@ -113,39 +113,39 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
         </div>
 
         <div className="space-y-4 rounded-3xl bg-white p-4 sm:p-5">
-          <Field label="Topic">
+          <Field label={t.ai.topic}>
             <input
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
               maxLength={AI_MAX_TOPIC_CHARS}
-              placeholder="e.g. Fractions, Photosynthesis, Amir Temur"
+              placeholder={t.ai.topicPlaceholder}
               className="w-full rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-2.5 font-semibold outline-none focus:border-violet-400"
             />
           </Field>
 
-          <Field label="Grade / level (optional)">
+          <Field label={t.ai.grade}>
             <input
               value={grade}
               onChange={(e) => setGrade(e.target.value)}
               maxLength={100}
-              placeholder="e.g. 7th grade, university 1st year"
+              placeholder={t.ai.gradePlaceholder}
               className="w-full rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-2.5 font-semibold outline-none focus:border-violet-400"
             />
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Number of questions">
+            <Field label={t.ai.count}>
               <Chips options={COUNTS} value={count} onChange={setCount} render={(n) => String(n)} />
             </Field>
-            <Field label="Difficulty">
+            <Field label={t.ai.difficulty}>
               <Chips
-                options={Object.keys(DIFFICULTY_LABELS) as AiDifficulty[]}
+                options={Object.keys(t.ai.difficulties) as AiDifficulty[]}
                 value={difficulty}
                 onChange={setDifficulty}
-                render={(d) => DIFFICULTY_LABELS[d]}
+                render={(d) => t.ai.difficulties[d]}
               />
             </Field>
-            <Field label="Language">
+            <Field label={t.ai.language}>
               <Chips
                 options={Object.keys(AI_LANGUAGES) as AiLanguage[]}
                 value={language}
@@ -153,12 +153,12 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
                 render={(l) => LANGUAGE_LABELS[l]}
               />
             </Field>
-            <Field label="Time per question">
-              <Chips options={[...TIME_OPTIONS]} value={time} onChange={setTime} render={(t) => `${t}s`} />
+            <Field label={t.ai.time}>
+              <Chips options={[...TIME_OPTIONS]} value={time} onChange={setTime} render={(sec) => t.common.seconds(sec)} />
             </Field>
           </div>
 
-          <Field label="Lesson material (optional)">
+          <Field label={t.ai.material}>
             <textarea
               value={sourceText}
               onChange={(e) => {
@@ -166,7 +166,7 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
                 setSourceName("");
               }}
               rows={4}
-              placeholder="Paste a paragraph from the textbook. The AI will ask only about this text."
+              placeholder={t.ai.materialPlaceholder}
               className="w-full resize-y rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-violet-400"
             />
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -174,12 +174,12 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
                 onClick={() => fileRef.current?.click()}
                 className="flex items-center gap-1.5 rounded-xl bg-violet-100 px-3 py-1.5 text-sm font-extrabold text-violet-700 hover:bg-violet-200"
               >
-                <FileText className="h-4 w-4" /> Load .docx / .txt
+                <FileText className="h-4 w-4" /> {t.ai.loadFile}
               </button>
               {sourceName && <span className="text-sm font-bold text-slate-500">{sourceName}</span>}
               {sourceText && (
                 <span className="ml-auto text-xs text-slate-400">
-                  {sourceText.length.toLocaleString()} / {AI_MAX_SOURCE_CHARS.toLocaleString()}
+                  {sourceText.length.toLocaleString(locale)} / {AI_MAX_SOURCE_CHARS.toLocaleString(locale)}
                 </span>
               )}
               <input ref={fileRef} type="file" accept=".txt,.docx" hidden onChange={(e) => handleFile(e.target.files?.[0])} />
@@ -193,15 +193,15 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
           >
             {busy ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin" /> Writing questions… (up to a minute)
+                <Loader2 className="h-5 w-5 animate-spin" /> {t.ai.writing}
               </>
             ) : drafts ? (
               <>
-                <RefreshCw className="h-5 w-5" /> Generate again
+                <RefreshCw className="h-5 w-5" /> {t.ai.again}
               </>
             ) : (
               <>
-                <Sparkles className="h-5 w-5" /> Generate {count} questions
+                <Sparkles className="h-5 w-5" /> {t.ai.generate(count)}
               </>
             )}
           </button>
@@ -213,15 +213,15 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
         {drafts && (
           <>
             <div className="mt-5 flex items-center gap-2">
-              <h3 className="text-lg font-extrabold">Preview ({drafts.length})</h3>
+              <h3 className="text-lg font-extrabold">{t.common.preview(drafts.length)}</h3>
               {invalid > 0 && (
                 <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-700">
-                  {invalid} need fixing
+                  {t.common.needFixing(invalid)}
                 </span>
               )}
             </div>
             <p className="mb-3 text-sm text-slate-500">
-              AI can make mistakes. Check that each marked answer is really correct, edit or remove anything that looks off.
+              {t.ai.reviewHint}
             </p>
             <div className="space-y-4">
               {drafts.map((q, i) => (
@@ -237,7 +237,7 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
             </div>
             <div className="sticky bottom-0 mt-5 flex justify-end gap-3 rounded-2xl bg-white/90 p-3 backdrop-blur">
               <button onClick={onClose} className="rounded-2xl px-5 py-3 font-extrabold text-slate-500 hover:bg-slate-100">
-                Cancel
+                {t.common.cancel}
               </button>
               <button
                 disabled={drafts.length === 0 || invalid > 0}
@@ -247,7 +247,7 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
                 }}
                 className="rounded-2xl bg-answer-green px-6 py-3 font-extrabold text-white shadow-[0_5px_0_0_#1b6008] transition active:translate-y-1 active:shadow-none disabled:opacity-40"
               >
-                Add {drafts.length} question{drafts.length === 1 ? "" : "s"} to quiz
+                {t.common.addToQuiz(drafts.length)}
               </button>
             </div>
           </>

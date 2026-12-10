@@ -5,6 +5,9 @@ import type { AppSupabaseClient } from "@/lib/supabase";
 import { sameRows } from "@/lib/timing";
 import type { Answer, Participant, Question, Session } from "@/types/quiz";
 
+/** `error` value when the session row does not exist (translated by HostView). */
+export const SESSION_NOT_FOUND = "session_not_found";
+
 const byJoined = (a: Participant, b: Participant) => a.joined_at.localeCompare(b.joined_at);
 
 /** Loads the session + quiz and keeps participants/answers/session live via Realtime. */
@@ -61,7 +64,7 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
       const s = await client.from("sessions").select("*").eq("id", sessionId).single();
       if (cancelled) return;
       if (s.error || !s.data) {
-        setError("Session not found.");
+        setError(SESSION_NOT_FOUND);
         return setLoading(false);
       }
       const [q, quiz] = await Promise.all([

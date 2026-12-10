@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Loader2, Play, Users, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Participant, Session } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
 
 const CHIP_COLORS = ["bg-red-500", "bg-blue-500", "bg-amber-500", "bg-emerald-500", "bg-fuchsia-500", "bg-cyan-500"];
 
@@ -25,6 +26,7 @@ export default function Lobby({
   onStart: () => void;
   onKick?: (participantId: string) => void;
 }) {
+  const { t } = useI18n();
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
   const joinUrl = `${origin}/play?pin=${session.pin_code}`;
@@ -41,9 +43,9 @@ export default function Lobby({
             )}
           </div>
           <div className="text-center lg:text-left">
-            <p className="text-2xl font-bold text-violet-200">Scan the QR or go to</p>
+            <p className="text-2xl font-bold text-violet-200">{t.lobby.scan}</p>
             <p className="mt-1 break-all text-2xl font-extrabold lg:text-3xl">{origin.replace(/^https?:\/\//, "")}/play</p>
-            <p className="mt-6 text-2xl font-bold text-violet-200">Join PIN</p>
+            <p className="mt-6 text-2xl font-bold text-violet-200">{t.lobby.joinPin}</p>
             <p className="font-mono text-7xl font-black tracking-[0.15em] text-amber-300 drop-shadow-lg lg:text-9xl">
               {session.pin_code}
             </p>
@@ -52,7 +54,7 @@ export default function Lobby({
 
         <div className="min-w-0 lg:pl-6">
           <h1 className="text-3xl font-black lg:text-5xl">{title}</h1>
-          <p className="mt-1 text-xl text-violet-200">{questionCount} questions</p>
+          <p className="mt-1 text-xl text-violet-200">{t.common.questionCount(questionCount)}</p>
         </div>
       </div>
 
@@ -65,7 +67,7 @@ export default function Lobby({
             </motion.span>
           </div>
           <p className="text-2xl font-bold text-violet-100">
-            {participants.length === 0 ? "Waiting for players to join…" : "players in the lobby"}
+            {participants.length === 0 ? t.lobby.waiting : t.lobby.inLobby}
           </p>
           <button
             onClick={onStart}
@@ -73,7 +75,7 @@ export default function Lobby({
             className="ml-auto flex items-center gap-3 rounded-3xl bg-emerald-500 px-10 py-5 text-3xl font-black text-white shadow-[0_8px_0_0_#047857] transition enabled:hover:bg-emerald-400 enabled:active:translate-y-2 enabled:active:shadow-none disabled:opacity-40"
           >
             {starting ? <Loader2 className="h-8 w-8 animate-spin" /> : <Play className="h-8 w-8 fill-white" />}
-            Start Quiz
+            {t.lobby.start}
           </button>
         </div>
 
@@ -94,9 +96,9 @@ export default function Lobby({
                 {p.nickname}
                 {onKick && (
                   <button
-                    onClick={() => confirm(`Remove "${p.nickname}" from the game?`) && onKick(p.id)}
-                    title={`Remove ${p.nickname}`}
-                    aria-label={`Remove ${p.nickname}`}
+                    onClick={() => confirm(t.lobby.kickConfirm(p.nickname)) && onKick(p.id)}
+                    title={t.lobby.kick(p.nickname)}
+                    aria-label={t.lobby.kick(p.nickname)}
                     className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/20 opacity-60 transition hover:bg-black/40 hover:opacity-100 group-hover:opacity-100"
                   >
                     <X className="h-5 w-5" strokeWidth={3} />

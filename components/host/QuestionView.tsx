@@ -6,6 +6,7 @@ import { CheckCircle2, Loader2, SkipForward } from "lucide-react";
 import { sfx } from "@/lib/sounds";
 import { useTimeLeft } from "@/lib/timing";
 import type { Question } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
 import { HOST_OPTIONS } from "./host-styles";
 
 /** The only part of the question screen that re-renders every 100ms. */
@@ -70,6 +71,7 @@ export default memo(function QuestionView({
   onEndNow?: () => void;
   revealed?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-h-[calc(100vh-4rem)] flex-col gap-6 p-6 lg:p-10">
       <div className="flex items-center gap-6">
@@ -95,17 +97,17 @@ export default memo(function QuestionView({
 
       <div className="relative flex items-center justify-center">
         <div className="rounded-full bg-black/30 px-8 py-3 text-3xl font-black">
-          <span className="text-amber-300">{answered}</span> / {participantCount} Answered
+          <span className="text-amber-300">{answered}</span> / {participantCount} {t.question.answered}
         </div>
         {onEndNow && (
           <button
             onClick={onEndNow}
             disabled={ending}
-            title="Stop the timer and show the results now"
+            title={t.question.endNowTitle}
             className="absolute right-0 flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-2.5 text-lg font-extrabold hover:bg-white/25 disabled:opacity-50"
           >
             {ending ? <Loader2 className="h-5 w-5 animate-spin" /> : <SkipForward className="h-5 w-5" />}
-            <span className="hidden md:inline">Show results now</span>
+            <span className="hidden md:inline">{t.question.endNow}</span>
           </button>
         )}
       </div>

@@ -6,21 +6,25 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, FileSpreadsheet, FileText, History, Loader2, MonitorPlay, Trash2, Users } from "lucide-react";
 import { exportCsv, exportXlsx, loadSessionReport } from "@/lib/export-results";
 import type { Session, SessionStatus } from "@/types/quiz";
+import { useI18n } from "@/components/I18nProvider";
+import type { Dict } from "@/lib/i18n/dict";
 import { useAdmin } from "./AdminProvider";
 
 type Row = Pick<Session, "id" | "quiz_id" | "pin_code" | "status" | "created_at" | "current_question_index">;
 
-const STATUS: Record<SessionStatus, { label: string; cls: string }> = {
-  waiting: { label: "Lobby open", cls: "bg-sky-100 text-sky-700" },
-  question_active: { label: "In progress", cls: "bg-amber-100 text-amber-800" },
-  question_result: { label: "In progress", cls: "bg-amber-100 text-amber-800" },
-  finished: { label: "Finished", cls: "bg-emerald-100 text-emerald-700" },
+type StatusKey = keyof Dict["history"]["status"];
+const STATUS: Record<SessionStatus, { label: StatusKey; cls: string }> = {
+  waiting: { label: "waiting", cls: "bg-sky-100 text-sky-700" },
+  question_active: { label: "inProgress", cls: "bg-amber-100 text-amber-800" },
+  question_result: { label: "inProgress", cls: "bg-amber-100 text-amber-800" },
+  finished: { label: "finished", cls: "bg-emerald-100 text-emerald-700" },
 };
 
 const PAGE = 50;
 
 export default function SessionHistory() {
   const { client } = useAdmin();
+  const { t, locale } = useI18n();
   const quizFilter = useSearchParams().get("quiz");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -62,8 +66,8 @@ export default function SessionHistory() {
     setError("");
     try {
       const r = await loadSessionReport(client, row.id);
-      if (kind === "csv") exportCsv(r.participants, r.questions, r.answers, r.session.pin_code);
-      else await exportXlsx(r.participants, r.questions, r.answers, r.session.pin_code);
+      if (kind === "csv") exportCsv(r.participants, r.questions, r.answers, r.session.pin_code, t.export);
+      else await exportXlsx(r.participants, r.questions, r.answers, r.session.pin_code, t.export);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -71,7 +75,7 @@ export default function SessionHistory() {
   }
 
   async function remove(row: Row) {
-    if (!confirm(`Delete the session with PIN ${row.pin_code} and all its players' answers? This cannot be undone.`)) return;
+    if (!confirm(t.history.confirmDelete(row.pin_code))) return;
     setBusy(`${row.id}:del`);
     const { error } = await client.from("sessions").delete().eq("id", row.id);
     setBusy(null);
@@ -79,26 +83,26 @@ export default function SessionHistory() {
     setRows((rs) => rs?.filter((r) => r.id !== row.id) ?? null);
   }
 
-  const fmt = useMemo(() => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }), []);
+  const fmt = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }), [locale]);
 
   return (
     <main className="mx-auto max-w-5xl p-4 sm:p-8">
       <Link href="/admin" className="mb-4 inline-flex items-center gap-1 font-extrabold text-violet-700 hover:underline">
-        <ArrowLeft className="h-5 w-5" /> All quizzes
+        <ArrowLeft className="h-5 w-5" /> {t.common.allQuizzes}
       </Link>
       <h1 className="mb-1 flex items-center gap-3 text-3xl font-black sm:text-4xl">
-        <History className="h-8 w-8 text-violet-600" /> Past sessions
+        <History className="h-8 w-8 text-violet-600" /> {t.history.title}
       </h1>
       <p className="mb-6 font-semibold text-slate-500">
         {quizFilter ? (
           <>
-            Only “{titles[quizFilter] ?? "…"}” ·{" "}
+            {t.history.only} “{titles[quizFilter] ?? "…"}” ·{" "}
             <Link href="/admin/sessions" className="text-violet-700 underline">
-              show all quizzes
+              {t.history.showAll}
             </Link>
           </>
         ) : (
-          "Download results again, reopen a game, or clean up old ones."
+          t.history.subtitle
         )}
       </p>
 
@@ -106,8 +110,8 @@ export default function SessionHistory() {
       {rows === null && !error && <Loader2 className="mx-auto h-10 w-10 animate-spin text-violet-600" />}
       {rows?.length === 0 && (
         <div className="rounded-3xl bg-white p-10 text-center">
-          <p className="text-xl font-extrabold">No sessions yet</p>
-          <p className="mt-1 text-slate-500">Start a live session from your quiz list.</p>
+          <p className="text-xl font-extrabold">{t.history.emptyTitle}</p>
+          <p className="mt-1 text-slate-500">{t.history.emptyText}</p>
         </div>
       )}
 
@@ -118,32 +122,32 @@ export default function SessionHistory() {
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-3xl bg-white p-4 shadow-sm">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-lg font-black">{titles[r.quiz_id] ?? "Deleted quiz"}</p>
+                <p className="truncate text-lg font-black">{titles[r.quiz_id] ?? t.history.deletedQuiz}</p>
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-slate-500">
                   <span>{fmt.format(new Date(r.created_at))}</span>
-                  <span className="font-mono">PIN {r.pin_code}</span>
+                  <span className="font-mono">{t.common.pin(r.pin_code)}</span>
                   <span className="flex items-center gap-1">
                     <Users className="h-4 w-4" /> {n}
                   </span>
-                  <span className={`rounded-lg px-2 py-0.5 text-xs font-extrabold ${st.cls}`}>{st.label}</span>
+                  <span className={`rounded-lg px-2 py-0.5 text-xs font-extrabold ${st.cls}`}>{t.history.status[st.label]}</span>
                 </p>
               </div>
               <div className="flex gap-2">
                 <Link
                   href={`/host/${r.id}`}
-                  title={r.status === "finished" ? "Open the podium" : "Continue hosting"}
+                  title={r.status === "finished" ? t.history.openPodium : t.history.continueHosting}
                   className="flex h-11 items-center gap-2 rounded-2xl bg-violet-600 px-4 font-extrabold text-white hover:bg-violet-700"
                 >
                   <MonitorPlay className="h-5 w-5" />
-                  <span className="hidden sm:inline">{r.status === "finished" ? "Podium" : "Resume"}</span>
+                  <span className="hidden sm:inline">{r.status === "finished" ? t.history.podium : t.history.resume}</span>
                 </Link>
-                <IconBtn label="Download CSV" busy={busy === `${r.id}:csv`} disabled={n === 0} onClick={() => download(r, "csv")}>
+                <IconBtn label={t.history.downloadCsv} busy={busy === `${r.id}:csv`} disabled={n === 0} onClick={() => download(r, "csv")}>
                   <FileText className="h-5 w-5" />
                 </IconBtn>
-                <IconBtn label="Download Excel" busy={busy === `${r.id}:xlsx`} disabled={n === 0} onClick={() => download(r, "xlsx")}>
+                <IconBtn label={t.history.downloadExcel} busy={busy === `${r.id}:xlsx`} disabled={n === 0} onClick={() => download(r, "xlsx")}>
                   <FileSpreadsheet className="h-5 w-5" />
                 </IconBtn>
-                <IconBtn label="Delete session" danger busy={busy === `${r.id}:del`} onClick={() => remove(r)}>
+                <IconBtn label={t.history.deleteSession} danger busy={busy === `${r.id}:del`} onClick={() => remove(r)}>
                   <Trash2 className="h-5 w-5" />
                 </IconBtn>
               </div>
@@ -157,7 +161,7 @@ export default function SessionHistory() {
           onClick={() => setLimit((l) => l + PAGE)}
           className="mx-auto mt-5 block rounded-2xl bg-white px-6 py-3 font-extrabold text-violet-700 shadow-sm hover:bg-violet-50"
         >
-          Show more
+          {t.history.showMore}
         </button>
       )}
     </main>
