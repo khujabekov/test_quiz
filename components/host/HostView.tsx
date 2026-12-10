@@ -14,10 +14,8 @@ import { useHostData } from "./useHostData";
 
 export default function HostView({ sessionId }: { sessionId: string }) {
   const { client } = useAdmin();
-  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected } = useHostData(
-    client,
-    sessionId
-  );
+  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshLive } =
+    useHostData(client, sessionId);
   const [soundOn, setSoundOn] = useState(false); // muted by default; the choice is remembered
   const [fullscreen, setFullscreen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -68,10 +66,21 @@ export default function HostView({ sessionId }: { sessionId: string }) {
     [answers, question]
   );
   // "Has answered" comes from participants (Realtime-friendly); answer rows are admin-only.
+  // Answer rows (REST) count too, so a missed Realtime event can't leave the round hanging.
   const answeredCount = question
-    ? participants.filter((p) => p.answered_question_index === question.order_index).length
+    ? participants.filter(
+        (p) =>
+          p.answered_question_index === question.order_index || roundAnswers.some((a) => a.participant_id === p.id)
+      ).length
     : 0;
   const allAnswered = participants.length > 0 && answeredCount >= participants.length;
+
+  // While a question runs, re-check who has answered every 1.5s (Realtime is the fast path).
+  useEffect(() => {
+    if (status !== "question_active") return;
+    const id = setInterval(refreshLive, 1500);
+    return () => clearInterval(id);
+  }, [status, refreshLive]);
   const roundKey = session ? `${session.id}:${session.current_question_index}` : "";
 
   async function setStatus(next: "question_result" | "finished") {

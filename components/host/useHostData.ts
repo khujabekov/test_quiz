@@ -107,5 +107,5 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
     if (loaded.current && (status === "question_result" || status === "finished")) refreshLive();
   }, [status, refreshLive]);
 
-  return { session, setSession, quizTitle, questions, participants, answers, loading, error, connected };
+  return { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshLive };
 }
