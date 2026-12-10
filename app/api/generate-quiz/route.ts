@@ -53,6 +53,8 @@ function parseBody(body: unknown): AiGenerateRequest | null {
   return req;
 }
 
+// Short keys (q = question, o = options, a = index of the correct option):
+// output tokens are the expensive ones, and these names repeat for every question.
 const SCHEMA = {
   type: "object",
   properties: {
@@ -61,11 +63,11 @@ const SCHEMA = {
       items: {
         type: "object",
         properties: {
-          question_text: { type: "string" },
-          options: { type: "array", items: { type: "string" } },
-          correct_option_index: { type: "integer" },
+          q: { type: "string" },
+          o: { type: "array", items: { type: "string" } },
+          a: { type: "integer" },
         },
-        required: ["question_text", "options", "correct_option_index"],
+        required: ["q", "o", "a"],
         additionalProperties: false,
       },
     },
@@ -74,47 +76,74 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-/** One model call writes at most this many questions; bigger requests run in parallel parts. */
-const QUESTIONS_PER_CALL = 8;
+const SYSTEM_PROMPT = [
+  "Write multiple-choice questions for a classroom quiz game.",
+  "- 4 options, exactly one correct; distractors plausible but clearly wrong.",
+  '- No "all/none of the above" or "A and B" options (options get shuffled).',
+  "- Question ≤200 chars, option ≤80 chars, no numbering or A)/B) prefixes.",
+  "- Only facts you are sure of. No two questions about the same thing.",
+  'JSON only: {"questions":[{"q":"question","o":["4 options"],"a":0-based index of correct option}]}',
+].join("\n");
 
-function buildMessages(req: AiGenerateRequest, count: number, part: number, parts: number) {
-  const system = [
-    "You write multiple-choice quiz questions for a live classroom game.",
-    "Rules for every question:",
-    "- Exactly 4 answer options, exactly one of them correct. correct_option_index is the 0-based index of the correct option.",
-    "- Wrong options must be plausible but clearly wrong for someone who knows the material.",
-    "- Never use options like \"All of the above\", \"None of the above\" or \"A and B\": the options are shuffled later.",
-    "- Question text at most 200 characters, each option at most 80 characters. No numbering, no A)/B) prefixes.",
-    "- Facts must be accurate. If you are not sure a fact is correct, write a different question.",
-    "- No two questions may ask the same thing.",
-    'Reply with JSON only: {"questions": [{"question_text": "...", "options": ["...", "...", "...", "..."], "correct_option_index": 0}]}',
-  ].join("\n");
+/**
+ * Model "thinking" (reasoning tokens) made up ~80% of the output and the bill.
+ * With lesson text the answers are in the text, so thinking adds nothing and is
+ * switched off. For a bare topic it is kept: without it the model got noticeably
+ * more facts wrong. OPENROUTER_REASONING=on|off overrides this.
+ */
+function wantsReasoning(req: AiGenerateRequest): boolean {
+  const mode = process.env.OPENROUTER_REASONING;
+  if (mode === "on") return true;
+  if (mode === "off") return false;
+  return !req.sourceText;
+}
 
+/**
+ * Questions per model call. Without thinking even 30 questions come back in
+ * ~20s, and one call avoids repeating the prompt and parts that overlap.
+ * With thinking a 30-question call can run past the timeout, so it is split
+ * into smaller parallel calls.
+ */
+const questionsPerCall = (reasoning: boolean) => (reasoning ? 8 : AI_MAX_QUESTIONS);
+
+/**
+ * Splits lesson text at paragraph breaks into `parts` sections of similar length,
+ * so each parallel call reads only its own section instead of the whole text.
+ */
+function splitSource(text: string, parts: number): string[] {
+  if (parts <= 1) return [text];
+  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (paragraphs.length < parts) return Array(parts).fill(text);
+  const target = text.length / parts;
+  const sections: string[][] = [[]];
+  let size = 0;
+  for (const p of paragraphs) {
+    if (size >= target && sections.length < parts) {
+      sections.push([]);
+      size = 0;
+    }
+    sections[sections.length - 1].push(p);
+    size += p.length;
+  }
+  while (sections.length < parts) sections.push(sections[sections.length - 1]);
+  return sections.map((s) => s.join("\n\n"));
+}
+
+function buildMessages(req: AiGenerateRequest, count: number, part: number, parts: number, source: string) {
   const lines = [
-    `Write exactly ${count} questions.`,
+    `${count} questions.`,
     req.topic && `Topic: ${req.topic}`,
     req.grade && `Students: ${req.grade}`,
     `Difficulty: ${req.difficulty}`,
-    `Language of questions and options: ${AI_LANGUAGES[req.language]}`,
+    `Language: ${AI_LANGUAGES[req.language]}`,
   ];
-  if (parts > 1) {
-    lines.push(
-      `This is part ${part} of ${parts} of one quiz; the other parts are written separately.`,
-      req.sourceText
-        ? `Split the lesson text into ${parts} consecutive sections and ask only about section ${part}.`
-        : `Split the topic into ${parts} different sub-areas and ask only about sub-area ${part}, so the parts do not overlap.`
-    );
-  }
-  if (req.sourceText) {
-    lines.push(
-      "Base every question only on the lesson text below; do not ask about anything it does not cover.",
-      "<lesson_text>",
-      req.sourceText,
-      "</lesson_text>"
-    );
+  if (source) {
+    lines.push("Ask only about this lesson text:", "<lesson_text>", source, "</lesson_text>");
+  } else if (parts > 1) {
+    lines.push(`Part ${part} of ${parts}: split the topic into ${parts} sub-areas and ask only about sub-area ${part}.`);
   }
   return [
-    { role: "system", content: system },
+    { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: lines.filter(Boolean).join("\n") },
   ];
 }
@@ -143,11 +172,15 @@ export async function POST(req: Request) {
   }
   if (!params) return fail("invalid_request", 400);
 
-  const parts = Math.ceil(params.count / QUESTIONS_PER_CALL);
+  const reasoning = wantsReasoning(params);
+  const parts = Math.ceil(params.count / questionsPerCall(reasoning));
   const sizes = Array.from({ length: parts }, (_, i) =>
     Math.floor(params.count / parts) + (i < params.count % parts ? 1 : 0)
   );
-  const results = await Promise.all(sizes.map((n, i) => callModel(apiKey, params, n, i + 1, parts)));
+  const sources = params.sourceText ? splitSource(params.sourceText, parts) : [];
+  const results = await Promise.all(
+    sizes.map((n, i) => callModel(apiKey, buildMessages(params, n, i + 1, parts, sources[i] ?? ""), reasoning, `${i + 1}/${parts}`))
+  );
 
   // Merge the parts, dropping questions that came out twice.
   const seen = new Set<string>();
@@ -177,12 +210,11 @@ type CallResult = AiGenerateResponse | { error: string; status: number };
 
 async function callModel(
   apiKey: string,
-  params: AiGenerateRequest,
-  count: number,
-  part: number,
-  parts: number
+  messages: ReturnType<typeof buildMessages>,
+  reasoning: boolean,
+  label: string
 ): Promise<CallResult> {
-  const tag = `[generate-quiz ${part}/${parts}]`;
+  const tag = `[generate-quiz ${label}]`;
   let res: Response;
   try {
     res = await fetch(OPENROUTER_URL, {
@@ -194,13 +226,15 @@ async function callModel(
       },
       body: JSON.stringify({
         model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL,
-        messages: buildMessages(params, count, part, parts),
+        messages,
         response_format: {
           type: "json_schema",
           json_schema: { name: "quiz", strict: true, schema: SCHEMA },
         },
-        // Only route to providers that actually honour response_format.
-        provider: { require_parameters: true },
+        // Only providers that honour response_format, cheapest first. Prices for the
+        // same model differ up to 12x between OpenRouter providers.
+        provider: { require_parameters: true, sort: "price" },
+        ...(reasoning ? {} : { reasoning: { enabled: false } }),
         temperature: 0.7,
         max_tokens: 16000,
       }),
@@ -224,6 +258,13 @@ async function callModel(
   let data: {
     choices?: { finish_reason?: string; message?: { content?: string | null } }[];
     error?: { message?: string };
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      cost?: number;
+      prompt_tokens_details?: { cached_tokens?: number };
+      completion_tokens_details?: { reasoning_tokens?: number };
+    };
   } | null;
   try {
     data = await res.json();
@@ -231,6 +272,15 @@ async function callModel(
     console.error(tag, "reading response failed:", e instanceof Error ? e.message : e);
     if (isTimeout(e)) return { error: "ai_timeout", status: 504 };
     data = null;
+  }
+
+  const u = data?.usage;
+  if (u) {
+    console.info(
+      `${tag} tokens in=${u.prompt_tokens ?? "?"} (cached ${u.prompt_tokens_details?.cached_tokens ?? 0})` +
+        ` out=${u.completion_tokens ?? "?"} (reasoning ${u.completion_tokens_details?.reasoning_tokens ?? 0})` +
+        (u.cost !== undefined ? ` cost=$${u.cost}` : "")
+    );
   }
 
   const choice = data?.choices?.[0];

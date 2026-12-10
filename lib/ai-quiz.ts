@@ -70,7 +70,11 @@ export function normalizeAiQuestions(raw: unknown): { questions: AiQuestion[]; s
   const questions: AiQuestion[] = [];
   for (const item of list) {
     if (!item || typeof item !== "object") continue;
-    const { question_text, options, correct_option_index } = item as Record<string, unknown>;
+    // The API asks the model for short keys (q/o/a) to save output tokens.
+    const r = item as Record<string, unknown>;
+    const question_text = r.q ?? r.question_text;
+    const options = r.o ?? r.options;
+    const correct_option_index = r.a ?? r.correct_option_index;
     if (typeof question_text !== "string" || !question_text.trim()) continue;
     if (!Array.isArray(options) || options.length !== 4) continue;
     if (!options.every((o) => typeof o === "string" && o.trim())) continue;
