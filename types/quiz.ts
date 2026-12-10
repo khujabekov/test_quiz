@@ -25,6 +25,8 @@ export type Question = {
   correct_option_index: OptionIndex;
   time_limit: number;
   order_index: number;
+  /** Optional picture: a data:image/... URL (resized in the editor) or https URL. */
+  image_url: string | null;
 }
 
 export type Session = {
@@ -86,8 +88,8 @@ export type SubmitAnswerResult = {
 // ---- Insert shapes -------------------------------------------------------
 
 export type QuizInsert = Pick<Quiz, "title"> & Partial<Pick<Quiz, "id" | "description">>;
-export type QuestionInsert = Omit<Question, "id" | "time_limit"> &
-  Partial<Pick<Question, "id" | "time_limit">>;
+export type QuestionInsert = Omit<Question, "id" | "time_limit" | "image_url"> &
+  Partial<Pick<Question, "id" | "time_limit" | "image_url">>;
 export type SessionInsert = Pick<Session, "quiz_id"> &
   Partial<Omit<Session, "quiz_id" | "created_at">>;
 export type ParticipantInsert = Pick<Participant, "session_id" | "nickname">;

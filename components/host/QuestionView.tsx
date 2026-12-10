@@ -68,6 +68,17 @@ export default function QuestionView({
         <CountdownRing timeLeft={timeLeft} total={question.time_limit} />
       </div>
 
+      {question.image_url && (
+        <div className="flex min-h-0 justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element -- data URL from the question row */}
+          <img
+            src={question.image_url}
+            alt=""
+            className="max-h-[34vh] rounded-3xl bg-white object-contain p-2 shadow-xl"
+          />
+        </div>
+      )}
+
       <div className="flex justify-center">
         <div className="rounded-full bg-black/30 px-8 py-3 text-3xl font-black">
           <span className="text-amber-300">{answered}</span> / {participantCount} Answered

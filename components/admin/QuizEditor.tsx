@@ -73,6 +73,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
           options: [...q.options],
           correct_option_index: q.correct_option_index,
           time_limit: q.time_limit,
+          image_url: q.image_url ?? null,
         }));
       }
       setTitle(t);
@@ -96,7 +97,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
   useEffect(() => {
     if (!ready || draftFound) return;
     const json = JSON.stringify({ title, description, questions });
-    const blank = !title.trim() && !description.trim() && questions.every((q) => !q.question_text.trim() && q.options.every((o) => !o.trim()));
+    const blank = !title.trim() && !description.trim() && questions.every((q) => !q.question_text.trim() && !q.image_url && q.options.every((o) => !o.trim()));
     const id = setTimeout(() => {
       try {
         if (json === loadedJson.current || blank) localStorage.removeItem(draftKey);
@@ -119,7 +120,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
     if (!draftFound) return;
     setTitle(draftFound.title);
     setDescription(draftFound.description);
-    setQuestions(draftFound.questions);
+    setQuestions(draftFound.questions.map((q) => ({ ...q, image_url: q.image_url ?? null })));
     setOpenIds(new Set(draftFound.questions.filter((q) => validateDraft(q).length > 0).map((q) => q.id)));
     setDraftFound(null);
   }
@@ -196,6 +197,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
         options: q.options.map((o) => o.trim()) as QuestionInsert["options"],
         correct_option_index: q.correct_option_index as QuestionInsert["correct_option_index"],
         time_limit: q.time_limit,
+        image_url: q.image_url,
         order_index: i,
       }));
       const { error: uErr } = await client.from("questions").upsert(rows);

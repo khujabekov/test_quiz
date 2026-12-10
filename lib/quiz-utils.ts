@@ -8,6 +8,7 @@ export type QuestionDraft = {
   options: string[]; // always length 4
   correct_option_index: number; // -1 = not chosen yet
   time_limit: number;
+  image_url: string | null;
 };
 
 /** crypto.randomUUID() only exists in secure contexts; teachers may use a LAN IP over http. */
@@ -26,6 +27,7 @@ export function newDraft(partial: Partial<QuestionDraft> = {}): QuestionDraft {
     options: ["", "", "", ""],
     correct_option_index: -1,
     time_limit: DEFAULT_TIME,
+    image_url: null,
     ...partial,
   };
 }
@@ -48,4 +50,41 @@ export function validateDraft(q: QuestionDraft): string[] {
     errors.push("Mark the correct answer");
   }
   return errors;
+}
+
+const MAX_IMAGE_SIDE = 1280;
+const MAX_IMAGE_CHARS = 1_400_000; // DB limit is 1.5M (migration 006)
+
+/**
+ * Shrinks a picture to at most 1280px and returns it as a JPEG data URL,
+ * small enough to store in the question row.
+ */
+export async function imageFileToDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("Please choose an image file.");
+  const src = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("This image could not be opened."));
+      el.src = src;
+    });
+    let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    for (let quality = 0.85; ; ) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#ffffff"; // transparent PNGs → white, not black
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const url = canvas.toDataURL("image/jpeg", quality);
+      if (url.length <= MAX_IMAGE_CHARS) return url;
+      if (quality > 0.5) quality -= 0.15;
+      else scale *= 0.75;
+      if (scale < 0.05) throw new Error("This image is too large.");
+    }
+  } finally {
+    URL.revokeObjectURL(src);
+  }
 }

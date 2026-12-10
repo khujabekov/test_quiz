@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -11,9 +11,13 @@ import {
   Clock,
   Copy,
   GripVertical,
+  ImageIcon,
+  ImagePlus,
+  Loader2,
   Trash2,
+  X,
 } from "lucide-react";
-import { TIME_OPTIONS, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
+import { TIME_OPTIONS, imageFileToDataUrl, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import { OPTION_STYLES } from "./option-styles";
 
 type Props = {
@@ -48,6 +52,30 @@ export default function QuestionCard({
 }: Props) {
   const errors = validateDraft(q);
   const root = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [imgBusy, setImgBusy] = useState(false);
+  const [imgError, setImgError] = useState<string | null>(null);
+
+  async function setImage(file: File | undefined | null) {
+    if (!file) return;
+    setImgError(null);
+    setImgBusy(true);
+    try {
+      onChange({ ...q, image_url: await imageFileToDataUrl(file) });
+    } catch (err) {
+      setImgError(err instanceof Error ? err.message : "Could not add the image.");
+    } finally {
+      setImgBusy(false);
+    }
+  }
+
+  /** Ctrl+V of a screenshot/copied picture anywhere in the card adds it as the question image. */
+  function onPaste(e: React.ClipboardEvent) {
+    const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    e.preventDefault();
+    void setImage(file);
+  }
 
   // Newly added question: scroll to it and put the cursor in the question field.
   useEffect(() => {
@@ -102,6 +130,7 @@ export default function QuestionCard({
           <span className={`min-w-0 flex-1 truncate font-bold ${q.question_text.trim() ? "" : "text-slate-400"}`}>
             {q.question_text.trim() || "Empty question"}
           </span>
+          {q.image_url && <ImageIcon className="h-4 w-4 shrink-0 text-violet-500" aria-label="Has image" />}
           <span className="hidden shrink-0 text-sm font-bold text-slate-400 sm:inline">{q.time_limit}s</span>
           {errors.length ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-700">
@@ -131,6 +160,7 @@ export default function QuestionCard({
     <div
       ref={root}
       onKeyDown={onKeyDown}
+      onPaste={onPaste}
       className={`rounded-3xl border-4 bg-white p-4 shadow-sm sm:p-5 ${border}`}
     >
       <div className="mb-3 flex items-center gap-2">
@@ -182,6 +212,47 @@ export default function QuestionCard({
         placeholder="Type your question…  (Enter → next field)"
         className="w-full resize-none rounded-2xl border-4 border-slate-100 bg-slate-50 px-4 py-3 text-lg font-bold outline-none focus:border-violet-400"
       />
+
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          void setImage(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      {q.image_url ? (
+        <div className="relative mt-3 flex justify-center rounded-2xl bg-slate-50 p-2">
+          {/* eslint-disable-next-line @next/next/no-img-element -- data URL, nothing for next/image to optimise */}
+          <img src={q.image_url} alt="Question image" className="max-h-56 rounded-xl object-contain" />
+          <div className="absolute right-3 top-3 flex gap-1">
+            <IconBtn label="Replace image" onClick={() => fileInput.current?.click()}>
+              <ImagePlus className="h-4 w-4" />
+            </IconBtn>
+            <IconBtn label="Remove image" danger onClick={() => onChange({ ...q, image_url: null })}>
+              <X className="h-4 w-4" />
+            </IconBtn>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={imgBusy}
+          onClick={() => fileInput.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            void setImage(e.dataTransfer.files[0]);
+          }}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-4 border-dashed border-slate-200 px-4 py-3 text-sm font-extrabold text-slate-500 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700 disabled:opacity-60"
+        >
+          {imgBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+          {imgBusy ? "Adding image…" : "Add image (optional) — click, drop or paste"}
+        </button>
+      )}
+      {imgError && <p className="mt-2 text-sm font-semibold text-answer-red">{imgError}</p>}
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {OPTION_STYLES.map((s, i) => {
