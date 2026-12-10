@@ -1,9 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileText, Loader2, RefreshCw, Sparkles, X } from "lucide-react";
 import {
   AI_LANGUAGES,
+  AI_MODELS,
+  AI_REASONING_MODES,
+  DEFAULT_AI_MODEL,
   AI_MAX_QUESTIONS,
   AI_MAX_SOURCE_CHARS,
   AI_MAX_TOPIC_CHARS,
@@ -11,6 +14,8 @@ import {
   type AiGenerateRequest,
   type AiGenerateResponse,
   type AiLanguage,
+  type AiModelTier,
+  type AiReasoning,
 } from "@/lib/ai-quiz";
 import { readLessonText } from "@/lib/parsers";
 import { DEFAULT_TIME, TIME_OPTIONS, newDraft, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
@@ -26,23 +31,100 @@ type Props = {
 
 const COUNTS = [5, 10, 15, 20, 25, 30].filter((n) => n <= AI_MAX_QUESTIONS);
 const LANGUAGE_LABELS: Record<AiLanguage, string> = { uz: "O‘zbekcha", ru: "Русский", en: "English" };
+const TIERS: AiModelTier[] = ["cheap", "balanced", "best"];
+
+// Remembered between visits: the admin's last settings, and the last generated
+// questions until they are added to the quiz (survives a reload or lost connection).
+const SETTINGS_KEY = "ai-quiz:settings";
+const LAST_KEY = "ai-quiz:last";
+
+type Settings = {
+  model: string;
+  reasoning: AiReasoning;
+  grade: string;
+  count: number;
+  difficulty: AiDifficulty;
+  language: AiLanguage;
+  time: number;
+};
+const DEFAULT_SETTINGS: Settings = {
+  model: DEFAULT_AI_MODEL,
+  reasoning: "auto",
+  grade: "",
+  count: 10,
+  difficulty: "medium",
+  language: "uz",
+  time: DEFAULT_TIME,
+};
+
+function load<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function save(key: string, value: unknown) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or disabled: remembering is best-effort */
+  }
+}
+
+function loadSettings(): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...load<Partial<Settings>>(SETTINGS_KEY) };
+  // Drop values that are no longer valid (e.g. a model removed from the list).
+  if (!AI_MODELS.some((m) => m.id === s.model)) s.model = DEFAULT_AI_MODEL;
+  if (!AI_REASONING_MODES.includes(s.reasoning)) s.reasoning = "auto";
+  if (!COUNTS.includes(s.count)) s.count = DEFAULT_SETTINGS.count;
+  if (!(TIME_OPTIONS as readonly number[]).includes(s.time)) s.time = DEFAULT_TIME;
+  return s;
+}
 
 export default function AiGenerateModal({ onClose, onImport }: Props) {
   const { pin } = useAdmin();
   const { t, locale } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [topic, setTopic] = useState("");
-  const [grade, setGrade] = useState("");
-  const [count, setCount] = useState(10);
-  const [difficulty, setDifficulty] = useState<AiDifficulty>("medium");
-  const [language, setLanguage] = useState<AiLanguage>("uz");
-  const [time, setTime] = useState<number>(DEFAULT_TIME);
+  const abortRef = useRef<AbortController | null>(null);
+  const [initial] = useState(() => ({ settings: loadSettings(), last: load<{ topic: string; drafts: QuestionDraft[] }>(LAST_KEY) }));
+  const [model, setModel] = useState(initial.settings.model);
+  const [reasoning, setReasoning] = useState<AiReasoning>(initial.settings.reasoning);
+  const [topic, setTopic] = useState(initial.last?.topic ?? "");
+  const [grade, setGrade] = useState(initial.settings.grade);
+  const [count, setCount] = useState(initial.settings.count);
+  const [difficulty, setDifficulty] = useState<AiDifficulty>(initial.settings.difficulty);
+  const [language, setLanguage] = useState<AiLanguage>(initial.settings.language);
+  const [time, setTime] = useState<number>(initial.settings.time);
   const [sourceText, setSourceText] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [drafts, setDrafts] = useState<QuestionDraft[] | null>(null);
+  const [notice, setNotice] = useState(initial.last?.drafts.length ? t.ai.restored : "");
+  const [drafts, setDrafts] = useState<QuestionDraft[] | null>(initial.last?.drafts.length ? initial.last.drafts : null);
+
+  useEffect(() => {
+    save(SETTINGS_KEY, { model, reasoning, grade, count, difficulty, language, time } satisfies Settings);
+  }, [model, reasoning, grade, count, difficulty, language, time]);
+
+  // Keep generated (and edited) questions until they are added or discarded.
+  useEffect(() => {
+    save(LAST_KEY, drafts?.length ? { topic, drafts } : null);
+  }, [drafts, topic]);
+
+  // Closing the dialog cancels a running request; the server then stops the AI call.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Warn before reloading or leaving the page while the AI is still writing.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   const canGenerate = (topic.trim() || sourceText.trim()) && !busy;
 
@@ -68,12 +150,15 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
     setError("");
     setNotice("");
     setBusy(true);
-    const body: AiGenerateRequest = { topic, grade, count, difficulty, language, sourceText };
+    const body: AiGenerateRequest = { model, reasoning, topic, grade, count, difficulty, language, sourceText };
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       const res = await fetch("/api/generate-quiz", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-admin-pin": pin },
         body: JSON.stringify(body),
+        signal: controller.signal,
       });
       const data = (await res.json().catch(() => ({}))) as Partial<AiGenerateResponse> & { error?: string };
       if (!res.ok || !data.questions) {
@@ -84,8 +169,10 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
         setNotice(t.ai.partial(data.questions.length, count));
       }
     } catch (e) {
+      if (controller.signal.aborted) return; // dialog closed
       setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : t.ai.noConnection);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   }
@@ -113,6 +200,35 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
         </div>
 
         <div className="space-y-4 rounded-3xl bg-white p-4 sm:p-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t.ai.model}>
+              <select
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                className="w-full rounded-2xl border-4 border-slate-100 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-violet-400"
+              >
+                {TIERS.map((tier) => (
+                  <optgroup key={tier} label={t.ai.tiers[tier]}>
+                    {AI_MODELS.filter((m) => m.tier === tier).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <Field label={t.ai.reasoning}>
+              <Chips
+                options={[...AI_REASONING_MODES]}
+                value={reasoning}
+                onChange={setReasoning}
+                render={(r) => t.ai.reasoningModes[r]}
+              />
+              <p className="mt-1.5 text-xs text-slate-500">{t.ai.reasoningHints[reasoning]}</p>
+            </Field>
+          </div>
+
           <Field label={t.ai.topic}>
             <input
               value={topic}
@@ -219,6 +335,15 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
                   {t.common.needFixing(invalid)}
                 </span>
               )}
+              <button
+                onClick={() => {
+                  setDrafts(null);
+                  setNotice("");
+                }}
+                className="ml-auto rounded-xl px-3 py-1.5 text-sm font-extrabold text-slate-500 hover:bg-white hover:text-answer-red"
+              >
+                {t.ai.discard}
+              </button>
             </div>
             <p className="mb-3 text-sm text-slate-500">
               {t.ai.reviewHint}
@@ -243,6 +368,7 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
                 disabled={drafts.length === 0 || invalid > 0}
                 onClick={() => {
                   onImport(drafts, topic.trim());
+                  save(LAST_KEY, null);
                   onClose();
                 }}
                 className="rounded-2xl bg-answer-green px-6 py-3 font-extrabold text-white shadow-[0_5px_0_0_#1b6008] transition active:translate-y-1 active:shadow-none disabled:opacity-40"

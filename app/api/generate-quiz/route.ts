@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
   AI_DIFFICULTIES,
+  AI_MODELS,
+  AI_REASONING_MODES,
+  DEFAULT_AI_MODEL,
   AI_LANGUAGES,
   AI_MAX_QUESTIONS,
   AI_MAX_SOURCE_CHARS,
@@ -15,7 +18,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
@@ -37,6 +39,8 @@ function parseBody(body: unknown): AiGenerateRequest | null {
   const b = body as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const req: AiGenerateRequest = {
+    model: str(b.model) || DEFAULT_AI_MODEL,
+    reasoning: (str(b.reasoning) || "auto") as AiGenerateRequest["reasoning"],
     topic: str(b.topic),
     grade: str(b.grade),
     count: Number(b.count),
@@ -45,6 +49,8 @@ function parseBody(body: unknown): AiGenerateRequest | null {
     sourceText: str(b.sourceText),
   };
   if (!req.topic && !req.sourceText) return null;
+  if (!AI_MODELS.some((m) => m.id === req.model)) return null;
+  if (!AI_REASONING_MODES.includes(req.reasoning)) return null;
   if (req.topic.length > AI_MAX_TOPIC_CHARS || req.grade.length > 100) return null;
   if (req.sourceText.length > AI_MAX_SOURCE_CHARS) return null;
   if (!Number.isInteger(req.count) || req.count < 1 || req.count > AI_MAX_QUESTIONS) return null;
@@ -87,11 +93,12 @@ const SYSTEM_PROMPT = [
 
 /**
  * Model "thinking" (reasoning tokens) made up ~80% of the output and the bill.
- * With lesson text the answers are in the text, so thinking adds nothing and is
- * switched off. For a bare topic it is kept: without it the model got noticeably
- * more facts wrong. OPENROUTER_REASONING=on|off overrides this.
+ * The admin can force it on or off. In "auto", it is off with lesson text (the
+ * answers are in the text) and on for a bare topic, where without it the model
+ * got noticeably more facts wrong. OPENROUTER_REASONING=on|off changes "auto".
  */
 function wantsReasoning(req: AiGenerateRequest): boolean {
+  if (req.reasoning !== "auto") return req.reasoning === "on";
   const mode = process.env.OPENROUTER_REASONING;
   if (mode === "on") return true;
   if (mode === "off") return false;
@@ -179,7 +186,16 @@ export async function POST(req: Request) {
   );
   const sources = params.sourceText ? splitSource(params.sourceText, parts) : [];
   const results = await Promise.all(
-    sizes.map((n, i) => callModel(apiKey, buildMessages(params, n, i + 1, parts, sources[i] ?? ""), reasoning, `${i + 1}/${parts}`))
+    sizes.map((n, i) =>
+      callModel({
+        apiKey,
+        model: params.model,
+        messages: buildMessages(params, n, i + 1, parts, sources[i] ?? ""),
+        reasoning,
+        label: `${i + 1}/${parts}`,
+        clientSignal: req.signal,
+      })
+    )
   );
 
   // Merge the parts, dropping questions that came out twice.
@@ -204,45 +220,71 @@ export async function POST(req: Request) {
   } satisfies AiGenerateResponse);
 }
 
-const isTimeout = (e: unknown) => e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-
 type CallResult = AiGenerateResponse | { error: string; status: number };
 
-async function callModel(
-  apiKey: string,
-  messages: ReturnType<typeof buildMessages>,
-  reasoning: boolean,
-  label: string
-): Promise<CallResult> {
-  const tag = `[generate-quiz ${label}]`;
+type CallOptions = {
+  apiKey: string;
+  model: string;
+  messages: ReturnType<typeof buildMessages>;
+  reasoning: boolean;
+  label: string;
+  /** Aborts when the admin closes the dialog, reloads or loses the connection. */
+  clientSignal: AbortSignal;
+};
+
+function requestModel(o: CallOptions, signal: AbortSignal, disableReasoning: boolean) {
+  return fetch(OPENROUTER_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${o.apiKey}`,
+      "Content-Type": "application/json",
+      "X-Title": "Classroom Quiz",
+    },
+    body: JSON.stringify({
+      model: o.model,
+      messages: o.messages,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "quiz", strict: true, schema: SCHEMA },
+      },
+      // Only providers that honour response_format, cheapest first. Prices for the
+      // same model differ up to 12x between OpenRouter providers. No temperature:
+      // several models (Claude, GPT) reject it, which would leave no provider.
+      provider: { require_parameters: true, sort: "price" },
+      ...(disableReasoning ? { reasoning: { enabled: false } } : {}),
+      max_tokens: 16000,
+    }),
+    signal,
+  });
+}
+
+async function callModel(o: CallOptions): Promise<CallResult> {
+  const tag = `[generate-quiz ${o.label} ${o.model}]`;
+  // Stop paying for tokens nobody will see: cancel on timeout or when the admin leaves.
+  const signal = AbortSignal.any([o.clientSignal, AbortSignal.timeout(100_000)]);
+  // fetch rejects with the signal's reason, which for a client disconnect is
+  // Next.js's own error type, so check the signals rather than the error.
+  const aborted = (): CallResult | null => {
+    if (o.clientSignal.aborted) {
+      console.info(tag, "admin left the page, AI request cancelled");
+      return { error: "client_gone", status: 499 };
+    }
+    return signal.aborted ? { error: "ai_timeout", status: 504 } : null;
+  };
+
   let res: Response;
   try {
-    res = await fetch(OPENROUTER_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "X-Title": "Classroom Quiz",
-      },
-      body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL,
-        messages,
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: "quiz", strict: true, schema: SCHEMA },
-        },
-        // Only providers that honour response_format, cheapest first. Prices for the
-        // same model differ up to 12x between OpenRouter providers.
-        provider: { require_parameters: true, sort: "price" },
-        ...(reasoning ? {} : { reasoning: { enabled: false } }),
-        temperature: 0.7,
-        max_tokens: 16000,
-      }),
-      signal: AbortSignal.timeout(100_000),
-    });
+    res = await requestModel(o, signal, !o.reasoning);
+    // Some models cannot switch thinking off; then no provider matches. Retry with the model's default.
+    if (!o.reasoning && (res.status === 400 || res.status === 404)) {
+      console.warn(tag, `reasoning off rejected (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
+      res = await requestModel(o, signal, false);
+    }
   } catch (e) {
+    const abortResult = aborted();
+    if (abortResult) return abortResult;
     console.error(tag, "request failed:", e instanceof Error ? e.message : e);
-    return isTimeout(e) ? { error: "ai_timeout", status: 504 } : { error: "ai_failed", status: 502 };
+    return { error: "ai_failed", status: 502 };
   }
 
   if (!res.ok) {
@@ -250,6 +292,7 @@ async function callModel(
     console.error(`${tag} OpenRouter ${res.status}: ${detail.slice(0, 500)}`);
     if (res.status === 401 || res.status === 403) return { error: "ai_auth", status: 502 };
     if (res.status === 402) return { error: "ai_no_credits", status: 502 };
+    if (res.status === 404) return { error: "ai_model_unavailable", status: 502 };
     if (res.status === 429) return { error: "ai_rate_limited", status: 429 };
     return { error: "ai_failed", status: 502 };
   }
@@ -269,8 +312,9 @@ async function callModel(
   try {
     data = await res.json();
   } catch (e) {
+    const abortResult = aborted();
+    if (abortResult) return abortResult;
     console.error(tag, "reading response failed:", e instanceof Error ? e.message : e);
-    if (isTimeout(e)) return { error: "ai_timeout", status: 504 };
     data = null;
   }
 

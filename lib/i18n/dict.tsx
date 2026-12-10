@@ -196,6 +196,17 @@ const en = {
     generate: (n: number) => `Generate ${n} questions`,
     reviewHint:
       "AI can make mistakes. Check that each marked answer is really correct, edit or remove anything that looks off.",
+    model: "AI model",
+    tiers: { cheap: "Cheap", balanced: "Balanced", best: "Best quality" } as Record<"cheap" | "balanced" | "best", string>,
+    reasoning: "Thinking",
+    reasoningModes: { auto: "Auto", on: "On", off: "Off" } as Record<"auto" | "on" | "off", string>,
+    reasoningHints: {
+      auto: "Off when lesson material is given, on for a topic only.",
+      on: "More accurate facts, but slower and pricier.",
+      off: "Fastest and cheapest; more factual mistakes on a topic only.",
+    } as Record<"auto" | "on" | "off", string>,
+    restored: "Restored the questions from your last generation.",
+    discard: "Discard",
     errors: {
       unauthorized: "Your admin session has expired. Log out and log in again.",
       invalid_request: "Some settings are invalid. Check the form and try again.",
@@ -206,6 +217,7 @@ const en = {
       ai_timeout: "The AI took too long to answer. Try fewer questions.",
       ai_bad_output: "The AI returned questions in a broken format. Try again.",
       ai_failed: "The AI request failed. Try again in a moment.",
+      ai_model_unavailable: "This model is unavailable right now. Pick another model.",
     } as Record<string, string>,
   },
 
@@ -555,6 +567,17 @@ const uz: Dict = {
     generate: (n) => `${n} ta savol yaratish`,
     reviewHint:
       "AI xato qilishi mumkin. Belgilangan har bir javob haqiqatan to‘g‘riligini tekshiring, noto‘g‘ri ko‘ringanlarini tahrirlang yoki o‘chiring.",
+    model: "AI modeli",
+    tiers: { cheap: "Arzon", balanced: "O‘rtacha", best: "Eng sifatli" },
+    reasoning: "Chuqur o‘ylash",
+    reasoningModes: { auto: "Avto", on: "Yoqilgan", off: "O‘chiq" },
+    reasoningHints: {
+      auto: "Dars materiali berilsa o‘chiq, faqat mavzu berilsa yoqiladi.",
+      on: "Faktlar aniqroq, lekin sekinroq va qimmatroq.",
+      off: "Eng tez va arzon; faqat mavzu berilganda xatolar ko‘proq.",
+    },
+    restored: "Oxirgi marta yaratilgan savollar tiklandi.",
+    discard: "Tozalash",
     errors: {
       unauthorized: "Admin sessiyangiz muddati tugagan. Chiqib, qaytadan kiring.",
       invalid_request: "Ba’zi sozlamalar noto‘g‘ri. Formani tekshirib, qaytadan urinib ko‘ring.",
@@ -566,6 +589,7 @@ const uz: Dict = {
       ai_timeout: "AI juda uzoq javob berdi. Kamroq savol so‘rab ko‘ring.",
       ai_bad_output: "AI savollarni buzilgan formatda qaytardi. Qaytadan urinib ko‘ring.",
       ai_failed: "AI so‘rovi bajarilmadi. Birozdan keyin qaytadan urinib ko‘ring.",
+      ai_model_unavailable: "Bu model hozir ishlamayapti. Boshqa model tanlang.",
     },
   },
 
