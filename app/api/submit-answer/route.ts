@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,17 @@ const ERRORS: Record<string, [number, string]> = {
   participant_not_found: [404, "participant_not_found"],
   invalid_option: [400, "invalid_option"],
 };
+
+// One client per server instance instead of one per request (30 students tap at once).
+let client: SupabaseClient | null = null;
+function getClient(): SupabaseClient | null {
+  if (client) return client;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return client;
+}
 
 /**
  * Validates the payload, then calls the submit_answer() database function, which
@@ -38,11 +49,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid_payload" }, { status: 400 });
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return NextResponse.json({ error: "server_misconfigured" }, { status: 500 });
+  const supabase = getClient();
+  if (!supabase) return NextResponse.json({ error: "server_misconfigured" }, { status: 500 });
 
-  const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { error } = await supabase.rpc("submit_answer", {
     p_participant_id: participantId,
     p_selected_option_index: selectedOptionIndex as number,

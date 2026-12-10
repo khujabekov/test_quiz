@@ -1,22 +1,75 @@
 import type { Answer, Participant, Question } from "@/types/quiz";
+import type { AppSupabaseClient } from "./supabase";
 import { rankParticipants } from "./leaderboard";
 
-function buildTable(participants: Participant[], questions: Question[], answers: Answer[]): (string | number)[][] {
+/** What the exports need from a question (no image: it can be megabytes). */
+export type ReportQuestion = Pick<Question, "id" | "question_text" | "options" | "correct_option_index" | "order_index">;
+
+type Cell = string | number;
+
+function indexAnswers(answers: Answer[]) {
+  const byPlayer = new Map<string, Map<string, Answer>>();
+  for (const a of answers) {
+    let m = byPlayer.get(a.participant_id);
+    if (!m) byPlayer.set(a.participant_id, (m = new Map()));
+    m.set(a.question_id, a);
+  }
+  return byPlayer;
+}
+
+/** One row per player: rank, score, correct count, points per question. */
+function playersTable(participants: Participant[], questions: ReportQuestion[], answers: Answer[]): Cell[][] {
+  const byPlayer = indexAnswers(answers);
   const header = [
     "Rank",
     "Nickname",
     "Total score",
     "Correct answers",
+    "Accuracy %",
     ...questions.map((_, i) => `Q${i + 1} points`),
   ];
   const rows = rankParticipants(participants).map((p) => {
-    const mine = answers.filter((a) => a.participant_id === p.id);
+    const mine = byPlayer.get(p.id) ?? new Map<string, Answer>();
+    let correct = 0;
+    for (const a of mine.values()) if (a.is_correct) correct++;
     return [
       p.rank,
       p.nickname,
       p.score,
-      mine.filter((a) => a.is_correct).length,
-      ...questions.map((q) => mine.find((a) => a.question_id === q.id)?.points_earned ?? 0),
+      correct,
+      questions.length ? Math.round((correct / questions.length) * 100) : 0,
+      ...questions.map((q) => mine.get(q.id)?.points_earned ?? 0),
+    ];
+  });
+  return [header, ...rows];
+}
+
+/** One row per question: how the class did. Shows which topics need revisiting. */
+function questionsTable(participants: Participant[], questions: ReportQuestion[], answers: Answer[]): Cell[][] {
+  const header = ["#", "Question", "Correct answer", "Answered", "Correct", "Correct %", "A", "B", "C", "D", "No answer"];
+  const byQuestion = new Map<string, Answer[]>();
+  for (const a of answers) {
+    const list = byQuestion.get(a.question_id);
+    if (list) list.push(a);
+    else byQuestion.set(a.question_id, [a]);
+  }
+  const rows = questions.map((q, i) => {
+    const list = byQuestion.get(q.id) ?? [];
+    const counts = [0, 0, 0, 0];
+    let correct = 0;
+    for (const a of list) {
+      counts[a.selected_option_index]++;
+      if (a.is_correct) correct++;
+    }
+    return [
+      i + 1,
+      q.question_text,
+      `${"ABCD"[q.correct_option_index]}: ${q.options[q.correct_option_index]}`,
+      list.length,
+      correct,
+      list.length ? Math.round((correct / list.length) * 100) : 0,
+      ...counts,
+      Math.max(0, participants.length - list.length),
     ];
   });
   return [header, ...rows];
@@ -28,20 +81,47 @@ function save(blob: Blob, name: string) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function exportCsv(participants: Participant[], questions: Question[], answers: Answer[], pin: string) {
-  const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = buildTable(participants, questions, answers).map((r) => r.map(esc).join(",")).join("\r\n");
+export function exportCsv(participants: Participant[], questions: ReportQuestion[], answers: Answer[], pin: string) {
+  const esc = (v: Cell) => `"${String(v).replace(/"/g, '""')}"`;
+  const csv = playersTable(participants, questions, answers).map((r) => r.map(esc).join(",")).join("\r\n");
   // BOM so Excel opens UTF-8 (Cyrillic, Uzbek letters…) correctly.
   save(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }), `quiz-results-${pin}.csv`);
 }
 
-export async function exportXlsx(participants: Participant[], questions: Question[], answers: Answer[], pin: string) {
+export async function exportXlsx(participants: Participant[], questions: ReportQuestion[], answers: Answer[], pin: string) {
   const XLSX = await import("xlsx");
-  const ws = XLSX.utils.aoa_to_sheet(buildTable(participants, questions, answers));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Results");
+  const players = XLSX.utils.aoa_to_sheet(playersTable(participants, questions, answers));
+  players["!cols"] = [{ wch: 6 }, { wch: 22 }, { wch: 12 }, { wch: 15 }, { wch: 11 }];
+  XLSX.utils.book_append_sheet(wb, players, "Results");
+  const qs = XLSX.utils.aoa_to_sheet(questionsTable(participants, questions, answers));
+  qs["!cols"] = [{ wch: 4 }, { wch: 50 }, { wch: 28 }, { wch: 10 }, { wch: 9 }, { wch: 10 }];
+  XLSX.utils.book_append_sheet(wb, qs, "Questions");
   XLSX.writeFile(wb, `quiz-results-${pin}.xlsx`);
+}
+
+/** Everything an export needs for one past session (teacher client). */
+export async function loadSessionReport(client: AppSupabaseClient, sessionId: string) {
+  const s = await client.from("sessions").select("*").eq("id", sessionId).single();
+  if (s.error) throw s.error;
+  const [p, q, a] = await Promise.all([
+    client.from("participants").select("*").eq("session_id", sessionId),
+    client
+      .from("questions")
+      .select("id, question_text, options, correct_option_index, order_index")
+      .eq("quiz_id", s.data.quiz_id)
+      .order("order_index"),
+    client.from("answers").select("*").eq("session_id", sessionId),
+  ]);
+  const err = p.error ?? q.error ?? a.error;
+  if (err) throw err;
+  return {
+    session: s.data,
+    participants: p.data ?? [],
+    questions: (q.data ?? []) as ReportQuestion[],
+    answers: a.data ?? [],
+  };
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Loader2, Maximize, Minimize, Volume2, VolumeX, WifiOff, X } from "lucide-react";
 import { buildRows } from "@/lib/leaderboard";
 import { setSoundEnabled, sfx } from "@/lib/sounds";
+import { questionDeadline, useClockOffset, usePassed, useWakeLock } from "@/lib/timing";
 import { useAdmin } from "@/components/admin/AdminProvider";
 import Lobby from "./Lobby";
 import Podium from "./Podium";
@@ -14,14 +15,13 @@ import { useHostData } from "./useHostData";
 
 export default function HostView({ sessionId }: { sessionId: string }) {
   const { client } = useAdmin();
-  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshLive } =
+  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshRound, kick } =
     useHostData(client, sessionId);
   const [soundOn, setSoundOn] = useState(false); // muted by default; the choice is remembered
   const [fullscreen, setFullscreen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [now, setNow] = useState(() => Date.now());
-  const offset = useRef(0); // client clock − server clock, ms
+  const offset = useClockOffset(client); // client clock − server clock, ms
   const advancedKey = useRef<string | null>(null);
 
   // Sound preference
@@ -35,31 +35,16 @@ export default function HostView({ sessionId }: { sessionId: string }) {
     soundLoaded.current = true;
   }, [soundOn]);
 
-  // Measure clock offset against the database so the countdown matches scoring.
-  useEffect(() => {
-    const t0 = Date.now();
-    client.rpc("server_now").then(({ data }) => {
-      if (data) offset.current = (t0 + Date.now()) / 2 - new Date(data).getTime();
-    });
-  }, [client]);
+  useWakeLock(true); // keep the projector from going to sleep mid-quiz
 
   const status = session?.status;
   const question = session ? questions[session.current_question_index] : undefined;
 
-  // Ticker only while a question is running
-  useEffect(() => {
-    if (status !== "question_active") return;
-    const id = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(id);
-  }, [status]);
-
-  const startedMs = session?.question_started_at ? new Date(session.question_started_at).getTime() : null;
-  const timeLeft =
-    status === "question_active" && question && startedMs !== null
-      ? question.time_limit - (now - offset.current - startedMs) / 1000
-      : 0;
+  // The countdown itself ticks inside QuestionView; here we only need to know when it ends.
+  const deadline =
+    status === "question_active" ? questionDeadline(session?.question_started_at, question?.time_limit, offset) : null;
   // 1s grace after the countdown hits 0 so answers tapped at the buzzer still arrive.
-  const expired = status === "question_active" && !!question && startedMs !== null && timeLeft <= -1;
+  const expired = usePassed(deadline, 1000);
 
   const roundAnswers = useMemo(
     () => (question ? answers.filter((a) => a.question_id === question.id) : []),
@@ -67,20 +52,25 @@ export default function HostView({ sessionId }: { sessionId: string }) {
   );
   // "Has answered" comes from participants (Realtime-friendly); answer rows are admin-only.
   // Answer rows (REST) count too, so a missed Realtime event can't leave the round hanging.
-  const answeredCount = question
-    ? participants.filter(
-        (p) =>
-          p.answered_question_index === question.order_index || roundAnswers.some((a) => a.participant_id === p.id)
-      ).length
-    : 0;
+  const answeredCount = useMemo(() => {
+    if (!question) return 0;
+    const answeredIds = new Set(roundAnswers.map((a) => a.participant_id));
+    return participants.filter((p) => p.answered_question_index === question.order_index || answeredIds.has(p.id))
+      .length;
+  }, [participants, roundAnswers, question]);
   const allAnswered = participants.length > 0 && answeredCount >= participants.length;
 
   // While a question runs, re-check who has answered every 1.5s (Realtime is the fast path).
+  const questionId = status === "question_active" ? question?.id : undefined;
   useEffect(() => {
-    if (status !== "question_active") return;
-    const id = setInterval(refreshLive, 1500);
+    if (!questionId) return;
+    const id = setInterval(() => refreshRound(questionId), 1500);
     return () => clearInterval(id);
-  }, [status, refreshLive]);
+  }, [questionId, refreshRound]);
+  const rows = useMemo(
+    () => (status === "question_result" ? buildRows(participants, roundAnswers) : []),
+    [status, participants, roundAnswers]
+  );
   const roundKey = session ? `${session.id}:${session.current_question_index}` : "";
 
   async function setStatus(next: "question_result" | "finished") {
@@ -127,10 +117,6 @@ export default function HostView({ sessionId }: { sessionId: string }) {
     if (status === "question_active" && answeredCount > prevAnswered.current) sfx.answer();
     prevAnswered.current = status === "question_active" ? answeredCount : 0;
   }, [answeredCount, status]);
-  const secondsLeft = Math.ceil(timeLeft);
-  useEffect(() => {
-    if (status === "question_active" && secondsLeft > 0 && secondsLeft <= 5) sfx.tick();
-  }, [secondsLeft, status]);
 
   async function startQuestion(index: number) {
     setBusy(true);
@@ -140,9 +126,31 @@ export default function HostView({ sessionId }: { sessionId: string }) {
     else {
       advancedKey.current = null;
       setSession(data);
-      setNow(Date.now());
     }
     setBusy(false);
+  }
+
+  /** Teacher ends the question before the timer runs out. */
+  async function endQuestionNow() {
+    if (!session || session.status !== "question_active" || advancedKey.current === roundKey) return;
+    advancedKey.current = roundKey;
+    setBusy(true);
+    try {
+      await setStatus("question_result");
+    } catch (e) {
+      advancedKey.current = null;
+      setActionError((e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function removePlayer(id: string) {
+    setActionError("");
+    try {
+      await kick(id);
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
   }
 
   async function next() {
@@ -214,6 +222,7 @@ export default function HostView({ sessionId }: { sessionId: string }) {
         questionCount={questions.length}
         starting={busy}
         onStart={() => startQuestion(0)}
+        onKick={removePlayer}
       />
     );
   } else if (session.status === "finished") {
@@ -226,9 +235,11 @@ export default function HostView({ sessionId }: { sessionId: string }) {
         question={question}
         index={session.current_question_index}
         total={questions.length}
-        timeLeft={timeLeft}
+        deadline={deadline}
         answered={answeredCount}
         participantCount={participants.length}
+        ending={busy}
+        onEndNow={endQuestionNow}
       />
     );
   } else {
@@ -238,7 +249,7 @@ export default function HostView({ sessionId }: { sessionId: string }) {
         index={session.current_question_index}
         total={questions.length}
         roundAnswers={roundAnswers}
-        rows={buildRows(participants, roundAnswers)}
+        rows={rows}
         isLast={session.current_question_index + 1 >= questions.length}
         advancing={busy}
         onNext={next}

@@ -3,13 +3,14 @@
 Use a 3-question quiz with 10s limits. Import it from the sample `.txt` template to test the importer too.
 
 ## Setup
-- [ ] Migrations 001–005 ran in order; teacher PIN hash updated; `.env.local` / Vercel vars set
+- [ ] Migrations 001–006 ran in order; teacher PIN hash updated; `.env.local` / Vercel vars set
 - [ ] Deployed (or LAN address) URL opens on both phones and the computer
 
 ## Teacher
 - [ ] `/admin`: wrong PIN is rejected, right PIN logs in
 - [ ] Import the `.txt` sample, then an `.xlsx` and a `.docx`; fix one error in the preview; save
 - [ ] Reorder two questions, save, reopen: order kept
+- [ ] Duplicate a quiz from the list: the copy has the same questions and images; search finds it
 - [ ] Start Live Session opens `/host/...`; QR and PIN are readable from the back of the room
 
 ## Join
@@ -17,7 +18,8 @@ Use a 3-question quiz with 10s limits. Import it from the sample `.txt` template
 - [ ] Phone B uses `/play` and types the PIN by hand
 - [ ] Phone B tries Phone A's nickname: "taken" message
 - [ ] Refresh Phone A in the lobby: still joined, same nickname
-- [ ] Nicknames appear on the host screen, counter shows 2
+- [ ] Nicknames appear on the host screen, counter shows 2; Phone A's lobby says "2 players" within ~5s
+- [ ] Add a third tab, then remove it with the ✕ on its nickname: that tab shows "You left the game" within ~10s
 
 ## Question round
 - [ ] Press `Space` (or Start Quiz): both phones show the question within ~1s
@@ -27,6 +29,7 @@ Use a 3-question quiz with 10s limits. Import it from the sample `.txt` template
 - [ ] Phone A refreshes mid-question: still shows "Submitted", can't answer twice
 - [ ] Phone B answers wrong: round ends at once when both have answered
 - [ ] Next question: Phone B does not answer: timer ends, results appear, phone shows "No answer"
+- [ ] Next question: press *Show results now* before anyone answers: results appear at once
 
 ## Results
 - [ ] Bar chart counts match what was tapped; correct option highlighted
@@ -46,7 +49,8 @@ Use a 3-question quiz with 10s limits. Import it from the sample `.txt` template
 ## Finish
 - [ ] Last question shows "Finish Quiz"; podium plays confetti
 - [ ] Phones show medal/rank and total score
-- [ ] Export CSV and Excel open correctly (check names with accents)
+- [ ] Export CSV and Excel open correctly (check names with accents); Excel has a *Questions* sheet
+- [ ] `/admin/sessions` lists the game; CSV/Excel download from there; *Podium* reopens it
 - [ ] `F` toggles full screen; `M` toggles sound (sound is off by default; click once on the page first)
 
 ## Load test (optional)

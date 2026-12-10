@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppSupabaseClient } from "@/lib/supabase";
+import { sameRows } from "@/lib/timing";
 import type { Answer, Participant, Question, Session } from "@/types/quiz";
+
+const byJoined = (a: Participant, b: Participant) => a.joined_at.localeCompare(b.joined_at);
 
 /** Loads the session + quiz and keeps participants/answers/session live via Realtime. */
 export function useHostData(client: AppSupabaseClient, sessionId: string) {
@@ -15,14 +18,42 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
   const [error, setError] = useState("");
   const loaded = useRef(false);
 
+  const applyParticipants = useCallback((rows: Participant[]) => {
+    setParticipants((cur) => (sameRows(cur, rows) ? cur : rows));
+  }, []);
+
+  /** Everything: participants + every answer of the session. */
   const refreshLive = useCallback(async () => {
     const [p, a] = await Promise.all([
       client.from("participants").select("*").eq("session_id", sessionId).order("joined_at"),
       client.from("answers").select("*").eq("session_id", sessionId),
     ]);
-    if (p.data) setParticipants(p.data);
-    if (a.data) setAnswers(a.data);
-  }, [client, sessionId]);
+    if (p.data) applyParticipants(p.data);
+    if (a.data) {
+      const rows = a.data;
+      setAnswers((cur) => (sameRows(cur, rows) ? cur : rows));
+    }
+  }, [client, sessionId, applyParticipants]);
+
+  /** Cheap poll while a question runs: participants + only this question's answers. */
+  const refreshRound = useCallback(
+    async (questionId: string) => {
+      const [p, a] = await Promise.all([
+        client.from("participants").select("*").eq("session_id", sessionId).order("joined_at"),
+        client.from("answers").select("*").eq("session_id", sessionId).eq("question_id", questionId),
+      ]);
+      if (p.data) applyParticipants(p.data);
+      if (a.data) {
+        const rows = a.data;
+        setAnswers((cur) => {
+          const mine = cur.filter((x) => x.question_id === questionId);
+          if (sameRows(mine, rows)) return cur;
+          return [...cur.filter((x) => x.question_id !== questionId), ...rows];
+        });
+      }
+    },
+    [client, sessionId, applyParticipants]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -68,7 +99,9 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
           } else {
             const row = payload.new as Participant;
             setParticipants((ps) =>
-              ps.some((p) => p.id === row.id) ? ps.map((p) => (p.id === row.id ? row : p)) : [...ps, row]
+              ps.some((p) => p.id === row.id)
+                ? ps.map((p) => (p.id === row.id ? row : p))
+                : [...ps, row].sort(byJoined)
             );
           }
         }
@@ -107,5 +140,29 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
     if (loaded.current && (status === "question_result" || status === "finished")) refreshLive();
   }, [status, refreshLive]);
 
-  return { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshLive };
+  /** Removes a player (their answers go with them: ON DELETE CASCADE). */
+  const kick = useCallback(
+    async (participantId: string) => {
+      const { error } = await client.from("participants").delete().eq("id", participantId);
+      if (error) throw error;
+      setParticipants((ps) => ps.filter((p) => p.id !== participantId));
+      setAnswers((as) => as.filter((a) => a.participant_id !== participantId));
+    },
+    [client]
+  );
+
+  return {
+    session,
+    setSession,
+    quizTitle,
+    questions,
+    participants,
+    answers,
+    loading,
+    error,
+    connected,
+    refreshLive,
+    refreshRound,
+    kick,
+  };
 }

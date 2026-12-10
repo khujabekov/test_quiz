@@ -4,7 +4,8 @@ Real-time Kahoot-style quiz for the classroom: Next.js (App Router), Tailwind, S
 
 | Route | Who | What |
 |---|---|---|
-| `/admin` | Teacher | Quiz list, editor, `.docx` / `.xlsx` / `.txt` importer |
+| `/admin` | Teacher | Quiz list (search, duplicate), editor, `.docx` / `.xlsx` / `.txt` importer |
+| `/admin/sessions` | Teacher | Past sessions: reopen, re-download results, delete |
 | `/host/[sessionId]` | Teacher, on the projector | Lobby + QR, questions, leaderboard, podium |
 | `/play?pin=123456` | Students, on phones | Join, answer, see rank |
 
@@ -12,7 +13,7 @@ Real-time Kahoot-style quiz for the classroom: Next.js (App Router), Tailwind, S
 
 1. Create a project at <https://supabase.com> (free tier is fine for ~30 devices).
 2. **SQL Editor → New query**: run the files in `supabase/migrations/` **in order**, one at a time:
-   `001_init.sql` → `002_…` → `003_…` → `004_…` → `005_harden_answers.sql`.
+   `001_init.sql` → `002_…` → `003_…` → `004_…` → `005_harden_answers.sql` → `006_question_images.sql`.
 3. **Set your teacher PIN** (the migration seeds `1234`):
    ```sql
    update public.app_config
@@ -52,6 +53,10 @@ CLI alternative: `npx vercel` then `npx vercel --prod`.
 
 - Do a dry run with two phones: join, answer, check the result screen and the podium.
 - Press `F` on the host screen for full screen. Shortcuts: `Space` / `→` start or next, `M` mute.
+- In the lobby, the ✕ on a nickname removes that player. During a question, *Show results now* stops the timer early.
+- The host screen and the phones ask the browser to stay awake during the game (Screen Wake Lock, where supported).
+- The Excel export has two sheets: *Results* (per player, with accuracy %) and *Questions*
+  (per question: % correct and how many picked A/B/C/D) — handy for spotting topics to revisit.
   Sound is **off by default**; turn it on with the speaker button (the choice is remembered).
 - Browsers only play audio after a click on the page, so click once (e.g. *Start Quiz*) first.
 

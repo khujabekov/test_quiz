@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -36,7 +36,7 @@ type Props = {
   dragHandleProps?: { onPointerDown: (e: React.PointerEvent) => void };
 };
 
-export default function QuestionCard({
+function QuestionCard({
   index,
   total,
   q,
@@ -369,3 +369,6 @@ function IconBtn({
     </button>
   );
 }
+
+/** Memoised: typing in one card no longer re-renders every other card. */
+export default memo(QuestionCard);

@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import confetti from "canvas-confetti";
 import { motion } from "framer-motion";
 import { FileSpreadsheet, FileText, Home, Trophy } from "lucide-react";
 import { exportCsv, exportXlsx } from "@/lib/export-results";
@@ -30,14 +29,21 @@ export default function Podium({
   const rest = ranked.slice(3);
 
   useEffect(() => {
-    const end = Date.now() + 5000;
-    const timer = setInterval(() => {
-      if (Date.now() > end) return clearInterval(timer);
-      confetti({ particleCount: 6, angle: 60, spread: 70, origin: { x: 0, y: 0.7 } });
-      confetti({ particleCount: 6, angle: 120, spread: 70, origin: { x: 1, y: 0.7 } });
-    }, 120);
-    const burst = setTimeout(() => confetti({ particleCount: 200, spread: 120, origin: { y: 0.5 } }), 1600);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let burst: ReturnType<typeof setTimeout> | undefined;
+    let alive = true;
+    import("canvas-confetti").then(({ default: confetti }) => {
+      if (!alive) return;
+      const end = Date.now() + 5000;
+      timer = setInterval(() => {
+        if (Date.now() > end) return clearInterval(timer);
+        confetti({ particleCount: 6, angle: 60, spread: 70, origin: { x: 0, y: 0.7 } });
+        confetti({ particleCount: 6, angle: 120, spread: 70, origin: { x: 1, y: 0.7 } });
+      }, 120);
+      burst = setTimeout(() => confetti({ particleCount: 200, spread: 120, origin: { y: 0.5 } }), 1600);
+    });
     return () => {
+      alive = false;
       clearInterval(timer);
       clearTimeout(burst);
     };

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { rankParticipants } from "@/lib/leaderboard";
 import { clearPlayer, loadPlayer, savePlayer, type StoredPlayer } from "@/lib/player-storage";
 import { submitAnswer, SubmitError, supabase } from "@/lib/supabase";
+import { questionDeadline, useClockOffset, usePassed, useWakeLock, vibrate } from "@/lib/timing";
 import type { MyAnswer, Participant, Session, SessionQuestion } from "@/types/quiz";
 import AnswerScreen from "./AnswerScreen";
 import JoinScreen from "./JoinScreen";
@@ -34,10 +35,10 @@ export default function PlayView() {
   const [selected, setSelected] = useState<number | null>(null);
   const [send, setSend] = useState<SendState>("idle");
   const [error, setError] = useState("");
-  const [now, setNow] = useState(() => Date.now());
+  const [lobbyCount, setLobbyCount] = useState<number | null>(null);
   const [connected, setConnected] = useState(true);
   const [answerFor, setAnswerFor] = useState<string | null>(null); // question id whose answer lookup finished
-  const offset = useRef(0);
+  const offset = useClockOffset(supabase);
   const selectedRef = useRef<number | null>(null);
   selectedRef.current = selected;
 
@@ -70,14 +71,6 @@ export default function PlayView() {
     })();
   }, [lockedPin]);
 
-  // Server clock offset for the synchronized countdown
-  useEffect(() => {
-    const t0 = Date.now();
-    supabase.rpc("server_now").then(({ data }) => {
-      if (data) offset.current = (t0 + Date.now()) / 2 - new Date(data).getTime();
-    });
-  }, []);
-
   // ---- Live session updates -------------------------------------------
   // One Realtime subscription (session row only) + polling. If the socket drops the
   // poll runs every 3s; while connected it is just a 10s heartbeat. Polling also
@@ -91,6 +84,14 @@ export default function PlayView() {
     if (s.error || p.error) return; // network error: keep current state, retry on next poll
     if (!s.data || !p.data) return leave();
     const data = s.data;
+    if (data.status === "waiting") {
+      // Lobby: keep "N players" fresh without a Realtime channel per phone.
+      const { count } = await supabase
+        .from("participants")
+        .select("id", { count: "exact", head: true })
+        .eq("session_id", me.sessionId);
+      if (count !== null) setLobbyCount(count);
+    }
     setSession((cur) =>
       cur &&
       cur.status === data.status &&
@@ -122,7 +123,7 @@ export default function PlayView() {
 
   useEffect(() => {
     if (!me) return;
-    const id = setInterval(refetchSession, connected ? 10000 : 3000);
+    const id = setInterval(refetchSession, !connected ? 3000 : session?.status === "waiting" ? 5000 : 10000);
     const wake = () => document.visibilityState === "visible" && refetchSession();
     document.addEventListener("visibilitychange", wake); // phone unlocked / tab refocused
     window.addEventListener("online", wake);
@@ -131,7 +132,7 @@ export default function PlayView() {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [me, connected, refetchSession]);
+  }, [me, connected, refetchSession, session?.status]);
 
   // ---- Load question / answer / scores when the phase changes -----------
   const status = session?.status;
@@ -193,21 +194,17 @@ export default function PlayView() {
       setSend("idle");
       setMyAnswer(null);
       setError("");
-      setNow(Date.now());
     }
   }, [status, qIndex, startedAt]);
 
-  // Countdown ticker
-  useEffect(() => {
-    if (status !== "question_active") return;
-    const id = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(id);
-  }, [status]);
+  // The countdown ticks inside AnswerScreen; this screen only needs to know when time is up.
+  const deadline =
+    status === "question_active" && question?.order_index === qIndex
+      ? questionDeadline(startedAt, question.time_limit, offset)
+      : null;
+  const timeUp = usePassed(deadline);
 
-  const timeLeft =
-    status === "question_active" && question && startedAt
-      ? question.time_limit - (now - offset.current - new Date(startedAt).getTime()) / 1000
-      : 0;
+  useWakeLock(!!me && !!session && session.status !== "finished");
 
   async function pick(i: number) {
     if (!me || selected !== null || !question) return;
@@ -215,6 +212,7 @@ export default function PlayView() {
     setSend("sending");
     setError("");
     try {
+      vibrate(30);
       await submitAnswer(me.participantId, i);
       setSend("sent");
     } catch (e) {
@@ -239,7 +237,7 @@ export default function PlayView() {
     </div>
   );
   const renderScreen = (): React.ReactNode => {
-  if (booting) return <Spinner />;
+    if (booting) return <Spinner />;
     if (ended) {
       return (
         <Message
@@ -268,7 +266,9 @@ export default function PlayView() {
       );
     }
   
-    if (session.status === "waiting") return <WaitingScreen nickname={me.nickname} players={participants.length || 1} />;
+    if (session.status === "waiting") {
+      return <WaitingScreen nickname={me.nickname} players={lobbyCount ?? (participants.length || 1)} />;
+    }
   
     if (session.status === "finished") {
       return mine ? (
@@ -278,14 +278,15 @@ export default function PlayView() {
       );
     }
   
-    if (!question) return <Spinner />;
+    // Also wait while the next question is still loading (never show the previous one).
+    if (!question || question.order_index !== session.current_question_index) return <Spinner />;
   
     if (session.status === "question_active") {
       if (selected !== null && send !== "late") return <SubmittedScreen selected={selected} sending={send === "sending"} />;
-      if (send === "late" || timeLeft <= 0) return <TimesUpScreen late={send === "late"} />;
+      if (send === "late" || timeUp) return <TimesUpScreen late={send === "late"} />;
       return (
         <>
-          <AnswerScreen question={question} timeLeft={timeLeft} disabled={false} onPick={pick} />
+          <AnswerScreen question={question} deadline={deadline} disabled={false} onPick={pick} />
           {error && (
             <p className="fixed inset-x-4 top-16 rounded-2xl bg-red-500 px-4 py-3 text-center text-lg font-bold shadow-xl">
               {error}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Loader2, Play, Users } from "lucide-react";
+import { Loader2, Play, Users, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Participant, Session } from "@/types/quiz";
 
@@ -15,6 +15,7 @@ export default function Lobby({
   questionCount,
   starting,
   onStart,
+  onKick,
 }: {
   session: Session;
   title: string;
@@ -22,6 +23,7 @@ export default function Lobby({
   questionCount: number;
   starting: boolean;
   onStart: () => void;
+  onKick?: (participantId: string) => void;
 }) {
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
@@ -85,9 +87,21 @@ export default function Lobby({
                 animate={{ scale: 1, rotate: 0, opacity: 1 }}
                 exit={{ scale: 0, opacity: 0 }}
                 transition={{ type: "spring", stiffness: 400, damping: 18 }}
-                className={`rounded-2xl px-5 py-2.5 text-2xl font-extrabold shadow-lg ${CHIP_COLORS[i % CHIP_COLORS.length]}`}
+                className={`group flex items-center gap-2 rounded-2xl py-2.5 pl-5 text-2xl font-extrabold shadow-lg ${
+                  onKick ? "pr-2.5" : "pr-5"
+                } ${CHIP_COLORS[i % CHIP_COLORS.length]}`}
               >
                 {p.nickname}
+                {onKick && (
+                  <button
+                    onClick={() => confirm(`Remove "${p.nickname}" from the game?`) && onKick(p.id)}
+                    title={`Remove ${p.nickname}`}
+                    aria-label={`Remove ${p.nickname}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/20 opacity-60 transition hover:bg-black/40 hover:opacity-100 group-hover:opacity-100"
+                  >
+                    <X className="h-5 w-5" strokeWidth={3} />
+                  </button>
+                )}
               </motion.li>
             ))}
           </AnimatePresence>

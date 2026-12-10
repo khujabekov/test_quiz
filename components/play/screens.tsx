@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import confetti from "canvas-confetti";
 import { motion } from "framer-motion";
 import { Check, Clock, Flame, Loader2, X } from "lucide-react";
 import { ordinal } from "@/lib/leaderboard";
+import { vibrate } from "@/lib/timing";
 import type { MyAnswer, SessionQuestion } from "@/types/quiz";
 import { HOST_OPTIONS } from "@/components/host/host-styles";
 
@@ -97,6 +97,9 @@ export function ResultScreen({
 }) {
   const correct = answer?.is_correct === true;
   const bg = !answer ? "bg-slate-700" : correct ? "bg-emerald-500" : "bg-red-500";
+  useEffect(() => {
+    vibrate(correct ? [40, 60, 40] : 250);
+  }, [correct]);
   const ci = question?.correct_option_index;
   return (
     <Center className={bg}>
@@ -127,7 +130,13 @@ export function ResultScreen({
 
 export function FinishedScreen({ rank, total, score, nickname }: { rank: number; total: number; score: number; nickname: string }) {
   useEffect(() => {
-    if (rank <= 3) confetti({ particleCount: 160, spread: 100, origin: { y: 0.4 } });
+    if (rank <= 3) {
+      // Loaded on demand: only podium finishers need it.
+      import("canvas-confetti").then(({ default: confetti }) =>
+        confetti({ particleCount: 160, spread: 100, origin: { y: 0.4 } })
+      );
+      vibrate([60, 80, 60, 80, 120]);
+    }
   }, [rank]);
   const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : "🎮";
   return (

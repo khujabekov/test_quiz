@@ -1,11 +1,20 @@
 "use client";
 
+import { memo, useEffect } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Loader2, SkipForward } from "lucide-react";
+import { sfx } from "@/lib/sounds";
+import { useTimeLeft } from "@/lib/timing";
 import type { Question } from "@/types/quiz";
 import { HOST_OPTIONS } from "./host-styles";
 
-function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number }) {
+/** The only part of the question screen that re-renders every 100ms. */
+function CountdownRing({ deadline, total }: { deadline: number | null; total: number }) {
+  const timeLeft = useTimeLeft(deadline);
+  const seconds = Math.max(0, Math.ceil(timeLeft));
+  useEffect(() => {
+    if (deadline !== null && seconds > 0 && seconds <= 5) sfx.tick();
+  }, [seconds, deadline]);
   const r = 52;
   const circ = 2 * Math.PI * r;
   const frac = Math.max(0, Math.min(1, timeLeft / total));
@@ -28,32 +37,37 @@ function CountdownRing({ timeLeft, total }: { timeLeft: number; total: number })
         />
       </svg>
       <motion.span
-        key={Math.ceil(timeLeft)}
+        key={seconds}
         initial={{ scale: 1.3 }}
         animate={{ scale: 1 }}
-        className="absolute inset-0 flex items-center justify-center text-6xl font-black lg:text-7xl"
+        className="absolute inset-0 flex items-center justify-center text-6xl font-black tabular-nums lg:text-7xl"
       >
-        {Math.max(0, Math.ceil(timeLeft))}
+        {seconds}
       </motion.span>
     </div>
   );
 }
 
-export default function QuestionView({
+export default memo(function QuestionView({
   question,
   index,
   total,
-  timeLeft,
+  deadline,
   answered,
   participantCount,
+  ending = false,
+  onEndNow,
   revealed = false,
 }: {
   question: Question;
   index: number;
   total: number;
-  timeLeft: number;
+  /** Client-clock ms when the countdown hits 0. */
+  deadline: number | null;
   answered: number;
   participantCount: number;
+  ending?: boolean;
+  onEndNow?: () => void;
   revealed?: boolean;
 }) {
   return (
@@ -65,7 +79,7 @@ export default function QuestionView({
         <div className="flex-1 rounded-3xl bg-white px-8 py-6 text-center shadow-xl">
           <h2 className="text-3xl font-black leading-tight text-slate-900 lg:text-5xl">{question.question_text}</h2>
         </div>
-        <CountdownRing timeLeft={timeLeft} total={question.time_limit} />
+        <CountdownRing deadline={deadline} total={question.time_limit} />
       </div>
 
       {question.image_url && (
@@ -79,10 +93,21 @@ export default function QuestionView({
         </div>
       )}
 
-      <div className="flex justify-center">
+      <div className="relative flex items-center justify-center">
         <div className="rounded-full bg-black/30 px-8 py-3 text-3xl font-black">
           <span className="text-amber-300">{answered}</span> / {participantCount} Answered
         </div>
+        {onEndNow && (
+          <button
+            onClick={onEndNow}
+            disabled={ending}
+            title="Stop the timer and show the results now"
+            className="absolute right-0 flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-2.5 text-lg font-extrabold hover:bg-white/25 disabled:opacity-50"
+          >
+            {ending ? <Loader2 className="h-5 w-5 animate-spin" /> : <SkipForward className="h-5 w-5" />}
+            <span className="hidden md:inline">Show results now</span>
+          </button>
+        )}
       </div>
 
       <div className="grid flex-1 grid-cols-2 gap-5">
@@ -108,4 +133,4 @@ export default function QuestionView({
       </div>
     </div>
   );
-}
+});

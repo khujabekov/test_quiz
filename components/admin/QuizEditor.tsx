@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Reorder, useDragControls } from "framer-motion";
@@ -13,18 +13,62 @@ import QuestionCard from "./QuestionCard";
 
 type Snapshot = { title: string; description: string; questions: QuestionDraft[] };
 
-function SortableQuestion(props: React.ComponentProps<typeof QuestionCard>) {
+/** Stable handlers keyed by question id, so QuestionCard's memo holds while typing elsewhere. */
+type CardActions = {
+  toggle: (id: string) => void;
+  change: (q: QuestionDraft) => void;
+  remove: (id: string) => void;
+  duplicate: (id: string) => void;
+  addNext: (id: string) => void;
+};
+
+function SortableQuestion({
+  q,
+  index,
+  total,
+  open,
+  autoFocus,
+  actions,
+}: {
+  q: QuestionDraft;
+  index: number;
+  total: number;
+  open: boolean;
+  autoFocus: boolean;
+  actions: CardActions;
+}) {
   const controls = useDragControls();
+  const id = q.id;
+  const dragHandleProps = useMemo(
+    () => ({ onPointerDown: (e: React.PointerEvent) => controls.start(e) }),
+    [controls]
+  );
+  const onToggle = useCallback(() => actions.toggle(id), [actions, id]);
+  const onRemove = useCallback(() => actions.remove(id), [actions, id]);
+  const onDuplicate = useCallback(() => actions.duplicate(id), [actions, id]);
+  const onAddNext = useCallback(() => actions.addNext(id), [actions, id]);
   return (
     <Reorder.Item
-      value={props.q}
-      id={`q-${props.q.id}`}
+      value={q}
+      id={`q-${id}`}
       dragListener={false}
       dragControls={controls}
       whileDrag={{ scale: 1.01, boxShadow: "0 12px 30px rgba(0,0,0,0.18)" }}
       className="relative list-none"
     >
-      <QuestionCard {...props} dragHandleProps={{ onPointerDown: (e) => controls.start(e) }} />
+      <QuestionCard
+        q={q}
+        index={index}
+        total={total}
+        open={open}
+        autoFocus={autoFocus}
+        onToggle={onToggle}
+        onChange={actions.change}
+        onRemove={onRemove}
+        onDuplicate={onDuplicate}
+        onAddNext={onAddNext}
+        dragHandleProps={dragHandleProps}
+      />
     </Reorder.Item>
   );
 }
@@ -134,28 +178,49 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
     setDraftFound(null);
   }
 
-  function toggle(id: string) {
-    setOpenIds((cur) => {
-      const next = new Set(cur);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
+  // Latest questions for the stable handlers below (they run in event handlers, after render).
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
 
   /** Inserts a question after position `at`; `closeId` collapses the one we came from if it is complete. */
-  function insertQuestion(at: number, draft: QuestionDraft, closeId?: string) {
-    const next = [...questions];
+  const insertQuestion = useCallback((at: number, draft: QuestionDraft, closeId?: string) => {
+    const current = questionsRef.current;
+    const next = [...current];
     next.splice(at + 1, 0, draft);
     setQuestions(next);
     setOpenIds((cur) => {
       const n = new Set(cur);
       n.add(draft.id);
-      const from = closeId ? questions.find((q) => q.id === closeId) : undefined;
+      const from = closeId ? current.find((q) => q.id === closeId) : undefined;
       if (closeId && from && validateDraft(from).length === 0) n.delete(closeId);
       return n;
     });
     setFocusId(draft.id);
-  }
+  }, []);
+
+  const actions = useMemo<CardActions>(
+    () => ({
+      toggle: (id) =>
+        setOpenIds((cur) => {
+          const next = new Set(cur);
+          if (!next.delete(id)) next.add(id);
+          return next;
+        }),
+      change: (nq) => setQuestions((qs) => qs.map((p) => (p.id === nq.id ? nq : p))),
+      remove: (id) => setQuestions((qs) => qs.filter((p) => p.id !== id)),
+      duplicate: (id) => {
+        const i = questionsRef.current.findIndex((p) => p.id === id);
+        const q = questionsRef.current[i];
+        if (q) insertQuestion(i, { ...q, id: uuid(), options: [...q.options] });
+      },
+      addNext: (id) => {
+        const i = questionsRef.current.findIndex((p) => p.id === id);
+        const q = questionsRef.current[i];
+        if (q) insertQuestion(i, newDraft({ time_limit: q.time_limit }), q.id);
+      },
+    }),
+    [insertQuestion]
+  );
 
   function setAllTimes(t: number) {
     setQuestions(questions.map((q) => ({ ...q, time_limit: t })));
@@ -301,11 +366,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
             total={questions.length}
             open={openIds.has(q.id)}
             autoFocus={focusId === q.id}
-            onToggle={() => toggle(q.id)}
-            onChange={(nq) => setQuestions(questions.map((p) => (p.id === q.id ? nq : p)))}
-            onRemove={() => setQuestions(questions.filter((p) => p.id !== q.id))}
-            onDuplicate={() => insertQuestion(i, { ...q, id: uuid(), options: [...q.options] })}
-            onAddNext={() => insertQuestion(i, newDraft({ time_limit: q.time_limit }), q.id)}
+            actions={actions}
           />
         ))}
       </Reorder.Group>

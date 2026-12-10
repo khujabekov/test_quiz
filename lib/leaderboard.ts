@@ -9,6 +9,7 @@ export type LeaderRow = {
   prevRank: number;
   /** null = did not answer this round */
   correct: boolean | null;
+  streak: number;
 };
 
 const byScore = (a: { score: number; joined_at: string }, b: { score: number; joined_at: string }) =>
@@ -40,6 +41,7 @@ export function buildRows(participants: Participant[], roundAnswers: Answer[]): 
     rank: i + 1,
     prevRank: prevRank.get(p.id) ?? i + 1,
     correct: p.correct,
+    streak: p.streak,
   }));
 }
 

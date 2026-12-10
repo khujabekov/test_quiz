@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { animate, AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Check, ChevronDown, ChevronUp, Flag, Minus, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronUp, Flag, Flame, Minus, X } from "lucide-react";
 import type { LeaderRow } from "@/lib/leaderboard";
 import type { Answer, Question } from "@/types/quiz";
 import { HOST_OPTIONS } from "./host-styles";
@@ -48,8 +48,11 @@ export default function ResultView({
   onNext: () => void;
 }) {
   const [showAll, setShowAll] = useState(false);
-  const counts = [0, 1, 2, 3].map((i) => roundAnswers.filter((a) => a.selected_option_index === i).length);
+  const counts = [0, 0, 0, 0];
+  for (const a of roundAnswers) counts[a.selected_option_index]++;
   const max = Math.max(1, ...counts);
+  const answeredTotal = roundAnswers.length;
+  const correctPct = answeredTotal ? Math.round((counts[question.correct_option_index] / answeredTotal) * 100) : 0;
   const visible = showAll ? rows : rows.slice(0, 5);
 
   return (
@@ -64,7 +67,14 @@ export default function ResultView({
       <div className="grid flex-1 gap-6 lg:grid-cols-2">
         {/* Bar chart */}
         <section className="flex flex-col rounded-3xl bg-black/25 p-6">
-          <h3 className="mb-4 text-2xl font-black">Answers</h3>
+          <div className="mb-4 flex items-baseline gap-3">
+            <h3 className="text-2xl font-black">Answers</h3>
+            {answeredTotal > 0 && (
+              <span className="ml-auto text-xl font-bold text-white/80">
+                <span className="text-emerald-300">{correctPct}%</span> correct
+              </span>
+            )}
+          </div>
           <div className="grid flex-1 grid-cols-4 items-end gap-4" style={{ minHeight: 280 }}>
             {HOST_OPTIONS.map((o, i) => {
               const Icon = o.icon;
@@ -133,6 +143,12 @@ export default function ResultView({
                     {r.rank}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-2xl font-extrabold">{r.nickname}</span>
+                  {r.streak >= 2 && (
+                    <span className="flex items-center text-xl font-black text-orange-500" title={`${r.streak} correct in a row`}>
+                      <Flame className="h-6 w-6 fill-orange-400" />
+                      {r.streak}
+                    </span>
+                  )}
                   {r.correct === null ? (
                     <span className="text-sm font-bold text-slate-400">no answer</span>
                   ) : r.correct ? (
