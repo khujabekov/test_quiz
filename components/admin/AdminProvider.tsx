@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Loader2, Lock } from "lucide-react";
 import { createAdminClient, verifyAdminPin, type AppSupabaseClient } from "@/lib/supabase";
 
-type AdminCtx = { client: AppSupabaseClient; logout: () => void };
+type AdminCtx = { client: AppSupabaseClient; pin: string; logout: () => void };
 const Ctx = createContext<AdminCtx | null>(null);
 const STORAGE_KEY = "quiz_admin_pin";
 
@@ -62,7 +62,7 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
     );
   }
 
-  if (!client) {
+  if (!client || !pin) {
     return (
       <div className="flex min-h-screen items-center justify-center p-4">
         <form
@@ -94,5 +94,5 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
     );
   }
 
-  return <Ctx.Provider value={{ client, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ client, pin, logout }}>{children}</Ctx.Provider>;
 }

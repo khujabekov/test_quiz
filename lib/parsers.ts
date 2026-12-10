@@ -156,6 +156,18 @@ export async function parseQuizFile(file: File): Promise<QuestionDraft[]> {
   throw new Error("Unsupported file type. Use .txt, .docx or .xlsx");
 }
 
+/** Plain text of a .txt / .docx file (lesson material for the AI generator). */
+export async function readLessonText(file: File): Promise<string> {
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  if (ext === "txt") return readFile<string>(file, "text");
+  if (ext === "docx") {
+    const mammoth = await import("mammoth");
+    const { value } = await mammoth.extractRawText({ arrayBuffer: await readFile<ArrayBuffer>(file, "buffer") });
+    return value;
+  }
+  throw new Error("Unsupported file type. Use .txt or .docx");
+}
+
 // ---- Sample templates ----------------------------------------------------
 
 export const SAMPLE_TXT = `What is 2 + 2?

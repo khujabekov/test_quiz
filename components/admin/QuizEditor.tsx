@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Reorder, useDragControls } from "framer-motion";
-import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Clock, Loader2, Plus, Save, UploadCloud } from "lucide-react";
+import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Clock, Loader2, Plus, Save, Sparkles, UploadCloud } from "lucide-react";
 import { TIME_OPTIONS, newDraft, uuid, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import type { QuestionInsert } from "@/types/quiz";
 import { useAdmin } from "./AdminProvider";
+import AiGenerateModal from "./AiGenerateModal";
 import ImportModal from "./ImportModal";
 import QuestionCard from "./QuestionCard";
 
@@ -83,6 +84,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showImport, setShowImport] = useState(false);
+  const [showAi, setShowAi] = useState(false);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [focusId, setFocusId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -222,6 +224,18 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
     [insertQuestion]
   );
 
+  /** Appends imported / AI questions, replacing the lone empty starter question. */
+  function addQuestions(imported: QuestionDraft[]) {
+    const base = questions.filter((q) => q.question_text.trim() || q.options.some((o) => o.trim()));
+    setQuestions([...base, ...imported]);
+    // Keep the list tidy: only new questions that still need fixing stay open.
+    setOpenIds((cur) => {
+      const n = new Set(cur);
+      imported.filter((q) => validateDraft(q).length > 0).forEach((q) => n.add(q.id));
+      return n;
+    });
+  }
+
   function setAllTimes(t: number) {
     setQuestions(questions.map((q) => ({ ...q, time_limit: t })));
   }
@@ -334,8 +348,14 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
           </button>
         )}
         <button
+          onClick={() => setShowAi(true)}
+          className="ml-auto flex items-center gap-2 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-violet-600 px-4 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#4c1d95] transition active:translate-y-1 active:shadow-none"
+        >
+          <Sparkles className="h-5 w-5" /> Generate with AI
+        </button>
+        <button
           onClick={() => setShowImport(true)}
-          className="ml-auto flex items-center gap-2 rounded-2xl bg-answer-blue px-4 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#0d4c96] transition active:translate-y-1 active:shadow-none"
+          className="flex items-center gap-2 rounded-2xl bg-answer-blue px-4 py-2.5 font-extrabold text-white shadow-[0_5px_0_0_#0d4c96] transition active:translate-y-1 active:shadow-none"
         >
           <UploadCloud className="h-5 w-5" /> Paste / import
         </button>
@@ -392,18 +412,15 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       </div>
 
       {showImport && (
-        <ImportModal
-          onClose={() => setShowImport(false)}
-          onImport={(imported) => {
-            // Replace the lone empty starter question instead of keeping it.
-            const base = questions.filter((q) => q.question_text.trim() || q.options.some((o) => o.trim()));
-            setQuestions([...base, ...imported]);
-            // Keep the list tidy: only imported questions that still need fixing stay open.
-            setOpenIds((cur) => {
-              const n = new Set(cur);
-              imported.filter((q) => validateDraft(q).length > 0).forEach((q) => n.add(q.id));
-              return n;
-            });
+        <ImportModal onClose={() => setShowImport(false)} onImport={addQuestions} />
+      )}
+
+      {showAi && (
+        <AiGenerateModal
+          onClose={() => setShowAi(false)}
+          onImport={(generated, topic) => {
+            addQuestions(generated);
+            if (!title.trim() && topic) setTitle(topic.slice(0, 120));
           }}
         />
       )}
