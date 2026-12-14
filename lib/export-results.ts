@@ -2,13 +2,19 @@ import type { Answer, Participant, Question } from "@/types/quiz";
 import type { Dict } from "./i18n/dict";
 import type { AppSupabaseClient } from "./supabase";
 import { rankParticipants } from "./leaderboard";
+import { correctAnswerText, isGradedType, optionCounts, typedAnswerGroups } from "./quiz-utils";
 
 /** What the exports need from a question (no image: it can be megabytes). */
-export type ReportQuestion = Pick<Question, "id" | "question_text" | "options" | "correct_option_index" | "order_index">;
+export type ReportQuestion = Pick<
+  Question,
+  "id" | "question_type" | "question_text" | "options" | "correct_options" | "order_index"
+>;
+const REPORT_COLUMNS = "id, question_type, question_text, options, correct_options, order_index";
 
 type Cell = string | number;
-/** Column / sheet names in the UI language. */
-export type ExportLabels = Dict["export"];
+/** Column / sheet names in the UI language (plus the question type names). */
+export type ExportLabels = Dict["export"] & { types: Dict["card"]["types"] };
+export const exportLabels = (t: Dict): ExportLabels => ({ ...t.export, types: t.card.types });
 
 function indexAnswers(answers: Answer[]) {
   const byPlayer = new Map<string, Map<string, Answer>>();
@@ -31,6 +37,8 @@ function playersTable(participants: Participant[], questions: ReportQuestion[], 
     L.accuracy,
     ...questions.map((_, i) => L.questionPoints(i + 1)),
   ];
+  // Polls have no right answer, so they don't count towards accuracy.
+  const graded = questions.filter((q) => isGradedType(q.question_type)).length;
   const rows = rankParticipants(participants).map((p) => {
     const mine = byPlayer.get(p.id) ?? new Map<string, Answer>();
     let correct = 0;
@@ -40,7 +48,7 @@ function playersTable(participants: Participant[], questions: ReportQuestion[], 
       p.nickname,
       p.score,
       correct,
-      questions.length ? Math.round((correct / questions.length) * 100) : 0,
+      graded ? Math.round((correct / graded) * 100) : 0,
       ...questions.map((q) => mine.get(q.id)?.points_earned ?? 0),
     ];
   });
@@ -49,7 +57,21 @@ function playersTable(participants: Participant[], questions: ReportQuestion[], 
 
 /** One row per question: how the class did. Shows which topics need revisiting. */
 function questionsTable(participants: Participant[], questions: ReportQuestion[], answers: Answer[], L: ExportLabels): Cell[][] {
-  const header = ["#", L.question, L.correctAnswer, L.answered, L.correct, L.correctPct, "A", "B", "C", "D", L.noAnswer];
+  const header = [
+    "#",
+    L.question,
+    L.type,
+    L.correctAnswer,
+    L.answered,
+    L.correct,
+    L.correctPct,
+    "A",
+    "B",
+    "C",
+    "D",
+    L.noAnswer,
+    L.typedAnswers,
+  ];
   const byQuestion = new Map<string, Answer[]>();
   for (const a of answers) {
     const list = byQuestion.get(a.question_id);
@@ -58,21 +80,21 @@ function questionsTable(participants: Participant[], questions: ReportQuestion[]
   }
   const rows = questions.map((q, i) => {
     const list = byQuestion.get(q.id) ?? [];
-    const counts = [0, 0, 0, 0];
-    let correct = 0;
-    for (const a of list) {
-      counts[a.selected_option_index]++;
-      if (a.is_correct) correct++;
-    }
+    const typed = q.question_type === "type_answer";
+    const graded = isGradedType(q.question_type);
+    const counts = typed ? [] : optionCounts(list, q.options.length);
+    const correct = list.filter((a) => a.is_correct).length;
     return [
       i + 1,
       q.question_text,
-      `${"ABCD"[q.correct_option_index]}: ${q.options[q.correct_option_index]}`,
+      L.types[q.question_type],
+      graded ? correctAnswerText(q) : "—",
       list.length,
-      correct,
-      list.length ? Math.round((correct / list.length) * 100) : 0,
-      ...counts,
+      graded ? correct : "—",
+      graded ? (list.length ? Math.round((correct / list.length) * 100) : 0) : "—",
+      ...[0, 1, 2, 3].map((j) => (j < counts.length ? counts[j] : "")),
       Math.max(0, participants.length - list.length),
+      typed ? typedAnswerGroups(list).map((g) => `${g.text} ×${g.count}`).join("; ") : "",
     ];
   });
   return [header, ...rows];
@@ -87,6 +109,18 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/**
+ * Quotes a CSV cell. Text starting with = + - @ (or a tab / CR) is prefixed with
+ * an apostrophe so spreadsheet apps show it instead of running it as a formula:
+ * a player could otherwise join as "=HYPERLINK(...)" and the teacher's Excel
+ * would execute it on opening the export.
+ */
+export function csvCell(v: Cell): string {
+  let text = String(v);
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 export function exportCsv(
   participants: Participant[],
   questions: ReportQuestion[],
@@ -94,8 +128,7 @@ export function exportCsv(
   pin: string,
   labels: ExportLabels
 ) {
-  const esc = (v: Cell) => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = playersTable(participants, questions, answers, labels).map((r) => r.map(esc).join(",")).join("\r\n");
+  const csv = playersTable(participants, questions, answers, labels).map((r) => r.map(csvCell).join(",")).join("\r\n");
   // BOM so Excel opens UTF-8 (Cyrillic, Uzbek letters…) correctly.
   save(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }), `quiz-results-${pin}.csv`);
 }
@@ -124,11 +157,7 @@ export async function loadSessionReport(client: AppSupabaseClient, sessionId: st
   if (s.error) throw s.error;
   const [p, q, a] = await Promise.all([
     client.from("participants").select("*").eq("session_id", sessionId),
-    client
-      .from("questions")
-      .select("id, question_text, options, correct_option_index, order_index")
-      .eq("quiz_id", s.data.quiz_id)
-      .order("order_index"),
+    client.from("questions").select(REPORT_COLUMNS).eq("quiz_id", s.data.quiz_id).order("order_index"),
     client.from("answers").select("*").eq("session_id", sessionId),
   ]);
   const err = p.error ?? q.error ?? a.error;

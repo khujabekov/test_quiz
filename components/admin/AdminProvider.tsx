@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Loader2, Lock } from "lucide-react";
-import { createAdminClient, verifyAdminPin, type AppSupabaseClient } from "@/lib/supabase";
+import { createAdminClient, MIN_ADMIN_PIN_LENGTH, verifyAdminPin, type AppSupabaseClient } from "@/lib/supabase";
 import { LanguageSwitcher, useI18n } from "@/components/I18nProvider";
 
 type AdminCtx = { client: AppSupabaseClient; pin: string; logout: () => void };
@@ -43,13 +43,13 @@ export default function AdminProvider({ children }: { children: React.ReactNode 
   async function login(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (input !== process.env.NEXT_PUBLIC_ADMIN_PIN) return setError(t.login.wrongPin);
+    // The only check is the database's: the PIN is never shipped in the JS bundle.
+    // The database also rejects PINs shorter than MIN_ADMIN_PIN_LENGTH.
+    if (input.length < MIN_ADMIN_PIN_LENGTH) return setError(t.login.tooShort(MIN_ADMIN_PIN_LENGTH));
     setChecking(true);
     const ok = await verifyAdminPin(input);
     setChecking(false);
-    if (!ok) {
-      return setError(t.login.dbMismatch);
-    }
+    if (!ok) return setError(t.login.wrongPin);
     sessionStorage.setItem(STORAGE_KEY, input);
     setPin(input);
   }

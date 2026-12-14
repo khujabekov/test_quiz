@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, History, ListChecks, Loader2, LogOut, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { BookOpenCheck, Copy, History, ListChecks, Loader2, LogOut, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { uuid } from "@/lib/quiz-utils";
 import type { Quiz } from "@/types/quiz";
 import { LanguageSwitcher, useI18n } from "@/components/I18nProvider";
 import { useAdmin } from "./AdminProvider";
+import HomeworkModal from "./HomeworkModal";
 import { OPTION_STYLES } from "./option-styles";
 
 export default function QuizList() {
@@ -19,6 +20,7 @@ export default function QuizList() {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [homeworkFor, setHomeworkFor] = useState<Quiz | null>(null);
 
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -73,9 +75,10 @@ export default function QuizList() {
         const { error: iErr } = await client.from("questions").insert(
           qs.map((q) => ({
             quiz_id: id,
+            question_type: q.question_type,
             question_text: q.question_text,
             options: q.options,
-            correct_option_index: q.correct_option_index,
+            correct_options: q.correct_options,
             time_limit: q.time_limit,
             order_index: q.order_index,
             image_url: q.image_url,
@@ -98,7 +101,7 @@ export default function QuizList() {
     setBusyId(quiz.id);
     const { error } = await client.from("quizzes").delete().eq("id", quiz.id);
     setBusyId(null);
-    if (error) return setError(error.message);
+    if (error) return setError(error.message.includes("quiz_is_live") ? t.editor.quizIsLive : error.message);
     load();
   }
 
@@ -183,6 +186,15 @@ export default function QuizList() {
                     {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5 fill-white" />}
                     {t.list.start}
                   </button>
+                  <button
+                    onClick={() => setHomeworkFor(quiz)}
+                    disabled={busy || n === 0}
+                    aria-label={t.homework.assignTitle}
+                    title={n === 0 ? t.list.addFirst : t.homework.assignTitle}
+                    className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 hover:bg-emerald-200 disabled:opacity-40"
+                  >
+                    <BookOpenCheck className="h-5 w-5" />
+                  </button>
                   <Link
                     href={`/admin/quiz/${quiz.id}`}
                     aria-label={t.list.edit}
@@ -223,6 +235,7 @@ export default function QuizList() {
           );
         })}
       </div>
+      {homeworkFor && <HomeworkModal quiz={homeworkFor} onClose={() => setHomeworkFor(null)} />}
     </main>
   );
 }

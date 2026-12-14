@@ -18,7 +18,7 @@ import {
   type AiReasoning,
 } from "@/lib/ai-quiz";
 import { readLessonText } from "@/lib/parsers";
-import { DEFAULT_TIME, TIME_OPTIONS, newDraft, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
+import { DEFAULT_TIME, TIME_OPTIONS, newDraft, upgradeDraft, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
 import { errorText, useI18n } from "@/components/I18nProvider";
 import { useAdmin } from "./AdminProvider";
 import QuestionCard from "./QuestionCard";
@@ -75,22 +75,31 @@ function save(key: string, value: unknown) {
   }
 }
 
-function loadSettings(): Settings {
-  const s = { ...DEFAULT_SETTINGS, ...load<Partial<Settings>>(SETTINGS_KEY) };
+/** Saved settings; the question language defaults to the UI language. */
+function loadSettings(uiLang: AiLanguage): Settings {
+  const s = { ...DEFAULT_SETTINGS, language: uiLang, ...load<Partial<Settings>>(SETTINGS_KEY) };
   // Drop values that are no longer valid (e.g. a model removed from the list).
   if (!AI_MODELS.some((m) => m.id === s.model)) s.model = DEFAULT_AI_MODEL;
   if (!AI_REASONING_MODES.includes(s.reasoning)) s.reasoning = "auto";
   if (!COUNTS.includes(s.count)) s.count = DEFAULT_SETTINGS.count;
+  if (!(s.language in AI_LANGUAGES)) s.language = uiLang;
   if (!(TIME_OPTIONS as readonly number[]).includes(s.time)) s.time = DEFAULT_TIME;
   return s;
 }
 
 export default function AiGenerateModal({ onClose, onImport }: Props) {
   const { pin } = useAdmin();
-  const { t, locale } = useI18n();
+  const { t, locale, lang } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const [initial] = useState(() => ({ settings: loadSettings(), last: load<{ topic: string; drafts: QuestionDraft[] }>(LAST_KEY) }));
+  const [initial] = useState(() => {
+    const last = load<{ topic: string; drafts: unknown[] }>(LAST_KEY);
+    return {
+      settings: loadSettings(lang),
+      // Drafts saved before question types existed need converting.
+      last: last ? { topic: last.topic ?? "", drafts: (last.drafts ?? []).map(upgradeDraft) } : null,
+    };
+  });
   const [model, setModel] = useState(initial.settings.model);
   const [reasoning, setReasoning] = useState<AiReasoning>(initial.settings.reasoning);
   const [topic, setTopic] = useState(initial.last?.topic ?? "");
@@ -164,7 +173,17 @@ export default function AiGenerateModal({ onClose, onImport }: Props) {
       if (!res.ok || !data.questions) {
         throw new Error(t.ai.errors[data.error ?? ""] ?? t.ai.errors.ai_failed);
       }
-      setDrafts(data.questions.map((q) => newDraft({ ...q, options: [...q.options], time_limit: time })));
+      setDrafts(
+        data.questions.map((q) =>
+          newDraft({
+            question_type: "quiz",
+            question_text: q.question_text,
+            options: [...q.options],
+            correct_options: [q.correct_option_index],
+            time_limit: time,
+          })
+        )
+      );
       if (data.questions.length < count) {
         setNotice(t.ai.partial(data.questions.length, count));
       }

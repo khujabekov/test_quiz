@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { FileSpreadsheet, FileText, Home, Trophy } from "lucide-react";
-import { exportCsv, exportXlsx } from "@/lib/export-results";
+import { exportCsv, exportLabels, exportXlsx } from "@/lib/export-results";
 import { rankParticipants } from "@/lib/leaderboard";
 import type { Answer, Participant, Question } from "@/types/quiz";
 import { useI18n } from "@/components/I18nProvider";
@@ -99,10 +99,10 @@ export default function Podium({
       )}
 
       <div className="flex flex-wrap justify-center gap-4">
-        <ExportBtn onClick={() => exportCsv(participants, questions, answers, pin, t.export)} icon={<FileText className="h-7 w-7" />}>
+        <ExportBtn onClick={() => exportCsv(participants, questions, answers, pin, exportLabels(t))} icon={<FileText className="h-7 w-7" />}>
           {t.podium.exportCsv}
         </ExportBtn>
-        <ExportBtn onClick={() => exportXlsx(participants, questions, answers, pin, t.export)} icon={<FileSpreadsheet className="h-7 w-7" />}>
+        <ExportBtn onClick={() => exportXlsx(participants, questions, answers, pin, exportLabels(t))} icon={<FileSpreadsheet className="h-7 w-7" />}>
           {t.podium.exportExcel}
         </ExportBtn>
         <Link

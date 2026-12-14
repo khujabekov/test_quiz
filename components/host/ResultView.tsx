@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { animate, AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Check, ChevronDown, ChevronUp, Flag, Flame, Minus, X } from "lucide-react";
 import type { LeaderRow } from "@/lib/leaderboard";
+import { correctAnswerText, optionCounts, typedAnswerGroups } from "@/lib/quiz-utils";
 import type { Answer, Question } from "@/types/quiz";
 import { useI18n } from "@/components/I18nProvider";
 import { HOST_OPTIONS } from "./host-styles";
@@ -51,11 +52,16 @@ export default function ResultView({
 }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  const counts = [0, 0, 0, 0];
-  for (const a of roundAnswers) counts[a.selected_option_index]++;
-  const max = Math.max(1, ...counts);
+  const type = question.question_type;
+  const poll = type === "poll";
+  const typed = type === "type_answer";
+  const counts = typed ? [] : optionCounts(roundAnswers, question.options.length);
+  const groups = typed ? typedAnswerGroups(roundAnswers).slice(0, 8) : [];
+  const max = Math.max(1, ...counts, ...groups.map((g) => g.count));
   const answeredTotal = roundAnswers.length;
-  const correctPct = answeredTotal ? Math.round((counts[question.correct_option_index] / answeredTotal) * 100) : 0;
+  const correctCount = roundAnswers.filter((a) => a.is_correct).length;
+  const correctPct = answeredTotal ? Math.round((correctCount / answeredTotal) * 100) : 0;
+  const answerText = correctAnswerText(question);
   const visible = showAll ? rows : rows.slice(0, 5);
 
   return (
@@ -71,46 +77,72 @@ export default function ResultView({
         {/* Bar chart */}
         <section className="flex flex-col rounded-3xl bg-black/25 p-6">
           <div className="mb-4 flex items-baseline gap-3">
-            <h3 className="text-2xl font-black">{t.result.answers}</h3>
-            {answeredTotal > 0 && (
+            <h3 className="text-2xl font-black">{poll ? t.result.votes : typed ? t.result.typedAnswers : t.result.answers}</h3>
+            {answeredTotal > 0 && !poll && (
               <span className="ml-auto text-xl font-bold text-white/80">
                 <span className="text-emerald-300">{correctPct}%</span> {t.result.correct}
               </span>
             )}
           </div>
-          <div className="grid flex-1 grid-cols-4 items-end gap-4" style={{ minHeight: 280 }}>
-            {HOST_OPTIONS.map((o, i) => {
-              const Icon = o.icon;
-              const correct = i === question.correct_option_index;
-              return (
-                <div key={i} className="flex h-full flex-col items-center justify-end gap-2">
-                  <span className="flex items-center gap-1 text-4xl font-black">
-                    {counts[i]}
-                    {correct && <Check className="h-8 w-8 text-white" strokeWidth={4} />}
-                  </span>
-                  <div className="flex w-full flex-1 items-end">
-                    <motion.div
-                      initial={{ height: 0 }}
-                      animate={{ height: `${Math.max(counts[i] > 0 ? 6 : 2, (counts[i] / max) * 100)}%` }}
-                      transition={{ type: "spring", stiffness: 70, damping: 15, delay: i * 0.1 }}
-                      className={`w-full rounded-t-2xl ${o.bar} ${correct ? "ring-4 ring-white" : "opacity-40"}`}
-                    />
+          {typed ? (
+            <ul className="flex flex-1 flex-col gap-2" style={{ minHeight: 280 }}>
+              {groups.length === 0 && <li className="m-auto text-2xl font-bold text-white/60">{t.result.noTyped}</li>}
+              {groups.map((g, i) => (
+                <li key={g.text} className="relative overflow-hidden rounded-2xl bg-white/10">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${(g.count / max) * 100}%` }}
+                    transition={{ type: "spring", stiffness: 70, damping: 15, delay: i * 0.06 }}
+                    className={`absolute inset-y-0 left-0 ${g.correct ? "bg-emerald-500" : "bg-white/20"}`}
+                  />
+                  <div className="relative flex items-center gap-3 px-4 py-2 text-2xl font-extrabold">
+                    {g.correct ? <Check className="h-7 w-7 shrink-0" strokeWidth={4} /> : <X className="h-7 w-7 shrink-0 text-white/60" />}
+                    <span className="min-w-0 flex-1 truncate">{g.text}</span>
+                    <span className="font-black">{g.count}</span>
                   </div>
-                  <div
-                    className={`flex w-full items-center justify-center gap-2 rounded-2xl py-2 ${o.bg} ${
-                      correct ? "ring-4 ring-white" : "opacity-40"
-                    }`}
-                  >
-                    <Icon className="h-6 w-6 fill-white" />
-                    <span className="text-xl font-black">{o.label}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div
+              className="grid flex-1 items-end gap-4"
+              style={{ minHeight: 280, gridTemplateColumns: `repeat(${question.options.length}, minmax(0, 1fr))` }}
+            >
+              {question.options.map((_, i) => {
+                const o = HOST_OPTIONS[i];
+                const Icon = o.icon;
+                const correct = question.correct_options.includes(i);
+                const faded = !poll && !correct;
+                return (
+                  <div key={i} className="flex h-full flex-col items-center justify-end gap-2">
+                    <span className="flex items-center gap-1 text-4xl font-black">
+                      {counts[i]}
+                      {correct && <Check className="h-8 w-8 text-white" strokeWidth={4} />}
+                    </span>
+                    <div className="flex w-full flex-1 items-end">
+                      <motion.div
+                        initial={{ height: 0 }}
+                        animate={{ height: `${Math.max(counts[i] > 0 ? 6 : 2, (counts[i] / max) * 100)}%` }}
+                        transition={{ type: "spring", stiffness: 70, damping: 15, delay: i * 0.1 }}
+                        className={`w-full rounded-t-2xl ${o.bar} ${correct ? "ring-4 ring-white" : faded ? "opacity-40" : ""}`}
+                      />
+                    </div>
+                    <div
+                      className={`flex w-full items-center justify-center gap-2 rounded-2xl py-2 ${o.bg} ${
+                        correct ? "ring-4 ring-white" : faded ? "opacity-40" : ""
+                      }`}
+                    >
+                      <Icon className="h-6 w-6 fill-white" />
+                      <span className="text-xl font-black">{o.label}</span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-          <p className="mt-4 rounded-2xl bg-emerald-500/20 px-4 py-3 text-center text-2xl font-extrabold">
-            ✔ {HOST_OPTIONS[question.correct_option_index].label}: {question.options[question.correct_option_index]}
-          </p>
+                );
+              })}
+            </div>
+          )}
+          {answerText && (
+            <p className="mt-4 rounded-2xl bg-emerald-500/20 px-4 py-3 text-center text-2xl font-extrabold">✔ {answerText}</p>
+          )}
         </section>
 
         {/* Leaderboard */}
@@ -153,7 +185,7 @@ export default function ResultView({
                     </span>
                   )}
                   {r.correct === null ? (
-                    <span className="text-sm font-bold text-slate-400">{t.result.noAnswer}</span>
+                    <span className="text-sm font-bold text-slate-400">{r.answered ? t.result.voted : t.result.noAnswer}</span>
                   ) : r.correct ? (
                     <span className="text-2xl font-black text-emerald-600">+{r.gained}</span>
                   ) : (

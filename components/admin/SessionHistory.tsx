@@ -4,13 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, FileSpreadsheet, FileText, History, Loader2, MonitorPlay, Trash2, Users } from "lucide-react";
-import { exportCsv, exportXlsx, loadSessionReport } from "@/lib/export-results";
+import { exportCsv, exportLabels, exportXlsx, loadSessionReport } from "@/lib/export-results";
 import type { Session, SessionStatus } from "@/types/quiz";
 import { useI18n } from "@/components/I18nProvider";
 import type { Dict } from "@/lib/i18n/dict";
 import { useAdmin } from "./AdminProvider";
 
-type Row = Pick<Session, "id" | "quiz_id" | "pin_code" | "status" | "created_at" | "current_question_index">;
+type Row = Pick<
+  Session,
+  "id" | "quiz_id" | "pin_code" | "mode" | "closes_at" | "status" | "created_at" | "current_question_index"
+>;
 
 type StatusKey = keyof Dict["history"]["status"];
 const STATUS: Record<SessionStatus, { label: StatusKey; cls: string }> = {
@@ -38,7 +41,7 @@ export default function SessionHistory() {
     setError("");
     let q = client
       .from("sessions")
-      .select("id, quiz_id, pin_code, status, created_at, current_question_index")
+      .select("id, quiz_id, pin_code, mode, closes_at, status, created_at, current_question_index")
       .order("created_at", { ascending: false })
       .limit(limit + 1);
     if (quizFilter) q = q.eq("quiz_id", quizFilter);
@@ -66,8 +69,8 @@ export default function SessionHistory() {
     setError("");
     try {
       const r = await loadSessionReport(client, row.id);
-      if (kind === "csv") exportCsv(r.participants, r.questions, r.answers, r.session.pin_code, t.export);
-      else await exportXlsx(r.participants, r.questions, r.answers, r.session.pin_code, t.export);
+      if (kind === "csv") exportCsv(r.participants, r.questions, r.answers, r.session.pin_code, exportLabels(t));
+      else await exportXlsx(r.participants, r.questions, r.answers, r.session.pin_code, exportLabels(t));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -117,7 +120,11 @@ export default function SessionHistory() {
 
       <ul className="space-y-3">
         {rows?.map((r) => {
-          const st = STATUS[r.status];
+          const homeworkOpen =
+            r.mode === "homework" && r.status !== "finished" && !!r.closes_at && new Date(r.closes_at).getTime() > Date.now();
+          const st = homeworkOpen
+            ? { label: "homeworkOpen" as StatusKey, cls: "bg-emerald-100 text-emerald-700" }
+            : STATUS[r.mode === "homework" ? "finished" : r.status];
           const n = players[r.id] ?? 0;
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-3xl bg-white p-4 shadow-sm">

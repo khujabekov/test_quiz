@@ -143,6 +143,19 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
     if (loaded.current && (status === "question_result" || status === "finished")) refreshLive();
   }, [status, refreshLive]);
 
+  /**
+   * Reloads the questions. Called when the game leaves the lobby: the teacher
+   * may have edited the quiz while the lobby was open (edits are blocked by the
+   * database only once a question is on screen).
+   */
+  const reloadQuestions = useCallback(async () => {
+    const quizId = session?.quiz_id;
+    if (!quizId) return;
+    const { data, error } = await client.from("questions").select("*").eq("quiz_id", quizId).order("order_index");
+    if (error) throw error;
+    setQuestions(data ?? []);
+  }, [client, session?.quiz_id]);
+
   /** Removes a player (their answers go with them: ON DELETE CASCADE). */
   const kick = useCallback(
     async (participantId: string) => {
@@ -166,6 +179,7 @@ export function useHostData(client: AppSupabaseClient, sessionId: string) {
     connected,
     refreshLive,
     refreshRound,
+    reloadQuestions,
     kick,
   };
 }

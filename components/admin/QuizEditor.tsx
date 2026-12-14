@@ -5,8 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Reorder, useDragControls } from "framer-motion";
 import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Clock, Loader2, Plus, Save, Sparkles, UploadCloud } from "lucide-react";
-import { TIME_OPTIONS, newDraft, uuid, validateDraft, type QuestionDraft } from "@/lib/quiz-utils";
-import type { QuestionInsert } from "@/types/quiz";
+import {
+  TIME_OPTIONS,
+  draftToRow,
+  newDraft,
+  rowToDraft,
+  upgradeDraft,
+  uuid,
+  validateDraft,
+  type QuestionDraft,
+} from "@/lib/quiz-utils";
 import { useI18n } from "@/components/I18nProvider";
 import { useAdmin } from "./AdminProvider";
 import AiGenerateModal from "./AiGenerateModal";
@@ -115,14 +123,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
         }
         t = quiz.data.title;
         d = quiz.data.description ?? "";
-        qs = rows.data.map((q) => ({
-          id: q.id,
-          question_text: q.question_text,
-          options: [...q.options],
-          correct_option_index: q.correct_option_index,
-          time_limit: q.time_limit,
-          image_url: q.image_url ?? null,
-        }));
+        qs = rows.data.map(rowToDraft);
       }
       setTitle(t);
       setDescription(d);
@@ -132,7 +133,10 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       // Unsaved draft from a previous visit (closed tab, crash, accidental back)?
       try {
         const raw = localStorage.getItem(draftKey);
-        if (raw && raw !== loadedJson.current) setDraftFound(JSON.parse(raw) as Snapshot);
+        if (raw && raw !== loadedJson.current) {
+          const snap = JSON.parse(raw) as Snapshot;
+          setDraftFound({ ...snap, questions: (snap.questions ?? []).map(upgradeDraft) });
+        }
       } catch {
         /* storage unavailable or corrupt: ignore */
       }
@@ -270,16 +274,7 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       const { error: dErr } = await del.not("id", "in", `(${keep.join(",")})`);
       if (dErr) throw dErr;
 
-      const rows: QuestionInsert[] = questions.map((q, i) => ({
-        id: q.id,
-        quiz_id: id,
-        question_text: q.question_text.trim(),
-        options: q.options.map((o) => o.trim()) as QuestionInsert["options"],
-        correct_option_index: q.correct_option_index as QuestionInsert["correct_option_index"],
-        time_limit: q.time_limit,
-        image_url: q.image_url,
-        order_index: i,
-      }));
+      const rows = questions.map((q, i) => draftToRow(q, id, i));
       const { error: uErr } = await client.from("questions").upsert(rows);
       if (uErr) throw uErr;
 
@@ -290,7 +285,8 @@ export default function QuizEditor({ quizId }: { quizId: string | null }) {
       }
       router.push("/admin");
     } catch (e) {
-      setError(e instanceof Error ? e.message : (e as { message?: string }).message ?? tr.editor.saveFailed);
+      const message = e instanceof Error ? e.message : (e as { message?: string }).message;
+      setError(message?.includes("quiz_is_live") ? tr.editor.quizIsLive : message ?? tr.editor.saveFailed);
       setSaving(false);
     }
   }

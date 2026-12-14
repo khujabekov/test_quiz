@@ -10,8 +10,10 @@ const ERRORS: Record<string, [number, string]> = {
   already_answered: [409, "already_answered"],
   time_is_up: [410, "time_is_up"],
   question_not_active: [410, "question_not_active"],
+  session_finished: [410, "session_finished"],
   participant_not_found: [404, "participant_not_found"],
   invalid_option: [400, "invalid_option"],
+  invalid_answer: [400, "invalid_answer"],
 };
 
 // One client per server instance instead of one per request (30 students tap at once).
@@ -25,6 +27,8 @@ function getClient(): SupabaseClient | null {
   return client;
 }
 
+const MAX_TEXT = 80; // same limit as answers.text_answer (migration 008)
+
 /**
  * Validates the payload, then calls the submit_answer() database function, which
  * does the real work (timing, correctness, scoring) with the correct answer that
@@ -32,19 +36,29 @@ function getClient(): SupabaseClient | null {
  * points: the student only learns the outcome when the host reveals the result.
  */
 export async function POST(req: Request) {
-  let body: { participantId?: unknown; selectedOptionIndex?: unknown };
+  let body: { participantId?: unknown; secret?: unknown; options?: unknown; text?: unknown };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
-  const { participantId, selectedOptionIndex } = body;
+  const { participantId, secret, options, text } = body;
+  const validOptions =
+    options === null ||
+    options === undefined ||
+    (Array.isArray(options) &&
+      options.length >= 1 &&
+      options.length <= 4 &&
+      options.every((i) => Number.isInteger(i) && i >= 0 && i <= 3));
+  const validText = text === null || text === undefined || (typeof text === "string" && text.length <= MAX_TEXT);
   if (
     typeof participantId !== "string" ||
     !UUID_RE.test(participantId) ||
-    !Number.isInteger(selectedOptionIndex) ||
-    (selectedOptionIndex as number) < 0 ||
-    (selectedOptionIndex as number) > 3
+    typeof secret !== "string" ||
+    !UUID_RE.test(secret) ||
+    !validOptions ||
+    !validText ||
+    (options == null && (typeof text !== "string" || !text.trim()))
   ) {
     return NextResponse.json({ error: "invalid_payload" }, { status: 400 });
   }
@@ -54,7 +68,9 @@ export async function POST(req: Request) {
 
   const { error } = await supabase.rpc("submit_answer", {
     p_participant_id: participantId,
-    p_selected_option_index: selectedOptionIndex as number,
+    p_secret: secret,
+    p_options: (options as number[] | null | undefined) ?? null,
+    p_text: (text as string | null | undefined) ?? null,
   });
 
   if (error) {

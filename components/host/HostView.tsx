@@ -7,6 +7,7 @@ import { buildRows } from "@/lib/leaderboard";
 import { setSoundEnabled, sfx } from "@/lib/sounds";
 import { questionDeadline, useClockOffset, usePassed, useWakeLock } from "@/lib/timing";
 import { useAdmin } from "@/components/admin/AdminProvider";
+import HomeworkHost from "./HomeworkHost";
 import Lobby from "./Lobby";
 import Podium from "./Podium";
 import QuestionView from "./QuestionView";
@@ -17,7 +18,7 @@ import { SESSION_NOT_FOUND, useHostData } from "./useHostData";
 export default function HostView({ sessionId }: { sessionId: string }) {
   const { client } = useAdmin();
   const { t } = useI18n();
-  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshRound, kick } =
+  const { session, setSession, quizTitle, questions, participants, answers, loading, error, connected, refreshRound, reloadQuestions, kick } =
     useHostData(client, sessionId);
   const [soundOn, setSoundOn] = useState(false); // muted by default; the choice is remembered
   const [fullscreen, setFullscreen] = useState(false);
@@ -106,9 +107,9 @@ export default function HostView({ sessionId }: { sessionId: string }) {
   // Sound effects
   const prevCount = useRef(0);
   useEffect(() => {
-    if (status === "waiting" && participants.length > prevCount.current) sfx.join();
+    if (status === "waiting" && session?.mode === "live" && participants.length > prevCount.current) sfx.join();
     prevCount.current = participants.length;
-  }, [participants.length, status]);
+  }, [participants.length, status, session?.mode]);
   useEffect(() => {
     if (status === "question_active") sfx.start();
     if (status === "question_result") sfx.reveal();
@@ -123,6 +124,14 @@ export default function HostView({ sessionId }: { sessionId: string }) {
   async function startQuestion(index: number) {
     setBusy(true);
     setActionError("");
+    if (session?.status === "waiting") {
+      try {
+        await reloadQuestions();
+      } catch (e) {
+        setActionError((e as Error).message);
+        return setBusy(false);
+      }
+    }
     const { data, error } = await client.rpc("start_question", { p_session_id: sessionId, p_index: index });
     if (error) setActionError(error.message);
     else {
@@ -181,7 +190,7 @@ export default function HostView({ sessionId }: { sessionId: string }) {
 
   const actionRef = useRef<() => void>(() => {});
   actionRef.current = () => {
-    if (busy || !session) return;
+    if (busy || !session || session.mode === "homework") return;
     if (session.status === "waiting" && participants.length > 0) startQuestion(0);
     else if (session.status === "question_result") next();
   };
@@ -214,6 +223,19 @@ export default function HostView({ sessionId }: { sessionId: string }) {
           {t.host.backToDashboard}
         </Link>
       </div>
+    );
+  } else if (session.mode === "homework") {
+    body = (
+      <HomeworkHost
+        client={client}
+        session={session}
+        onSession={setSession}
+        title={quizTitle}
+        questions={questions}
+        participants={participants}
+        answers={answers}
+        onKick={removePlayer}
+      />
     );
   } else if (session.status === "waiting") {
     body = (
@@ -270,7 +292,7 @@ export default function HostView({ sessionId }: { sessionId: string }) {
         >
           <X className="h-6 w-6" />
         </Link>
-        {session && status !== "waiting" && (
+        {session && status !== "waiting" && session.mode === "live" && (
           <span className="rounded-xl bg-white/10 px-4 py-2 font-mono text-xl font-bold">{t.common.pin(session.pin_code)}</span>
         )}
         {actionError && <span className="rounded-xl bg-red-500 px-4 py-2 font-bold">{actionError}</span>}

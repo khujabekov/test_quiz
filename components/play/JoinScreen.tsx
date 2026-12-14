@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import type { Participant, Session } from "@/types/quiz";
+import type { StoredPlayer } from "@/lib/player-storage";
+import type { Session } from "@/types/quiz";
 import { LanguageSwitcher, useI18n } from "@/components/I18nProvider";
 
 export default function JoinScreen({
@@ -11,7 +12,7 @@ export default function JoinScreen({
   onJoined,
 }: {
   lockedPin: string | null;
-  onJoined: (session: Session, participant: Participant) => void;
+  onJoined: (session: Session, player: StoredPlayer) => void;
 }) {
   const { t } = useI18n();
   const [pin, setPin] = useState(lockedPin ?? "");
@@ -26,29 +27,32 @@ export default function JoinScreen({
     if (!name) return setError(t.play.needNickname);
     setBusy(true);
 
-    const { data: session } = await supabase.from("sessions").select("*").eq("pin_code", pin).maybeSingle();
-    if (!session) {
+    // join_session() checks the PIN, the player cap and the nickname, and returns
+    // the secret this phone needs for every answer.
+    const { data, error: err } = await supabase.rpc("join_session", { p_pin: pin, p_nickname: name });
+    const joined = data?.[0];
+    if (err || !joined) {
       setBusy(false);
-      return setError(t.play.notFound);
+      return setError(joinError(err?.message ?? ""));
     }
-    if (session.status === "finished") {
-      setBusy(false);
-      return setError(t.play.alreadyFinished);
-    }
-
-    const { data: participant, error: err } = await supabase
-      .from("participants")
-      .insert({ session_id: session.id, nickname: name })
-      .select()
-      .single();
+    const { data: session } = await supabase.from("sessions").select("*").eq("id", joined.session_id).maybeSingle();
     setBusy(false);
+    if (!session) return setError(t.play.joinFailed);
+    onJoined(session, {
+      participantId: joined.participant_id,
+      sessionId: joined.session_id,
+      nickname: joined.nickname,
+      secret: joined.secret,
+    });
+  }
 
-    if (err) {
-      return setError(
-        err.code === "23505" ? t.play.nicknameTaken : t.play.joinFailed
-      );
-    }
-    onJoined(session, participant);
+  function joinError(message: string): string {
+    if (message.includes("session_not_found")) return t.play.notFound;
+    if (message.includes("session_finished") || message.includes("session_expired")) return t.play.alreadyFinished;
+    if (message.includes("session_full")) return t.play.sessionFull;
+    if (message.includes("nickname_taken")) return t.play.nicknameTaken;
+    if (message.includes("invalid_nickname")) return t.play.needNickname;
+    return t.play.joinFailed;
   }
 
   return (

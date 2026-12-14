@@ -35,6 +35,9 @@ export function createAdminClient(pin: string): AppSupabaseClient {
   });
 }
 
+/** Must match is_admin() in supabase/migrations/007_security.sql. */
+export const MIN_ADMIN_PIN_LENGTH = 10;
+
 /** Asks the database whether this PIN is the teacher PIN. */
 export async function verifyAdminPin(pin: string): Promise<boolean> {
   const { data, error } = await createAdminClient(pin).rpc("check_admin");
@@ -49,13 +52,17 @@ export class SubmitError extends Error {
 }
 
 /** Sends the answer through /api/submit-answer (validated; scoring happens in the database). */
-export async function submitAnswer(participantId: string, selectedOptionIndex: number): Promise<void> {
+export async function submitAnswer(
+  participantId: string,
+  secret: string,
+  answer: { options: number[] | null; text: string | null }
+): Promise<void> {
   let res: Response;
   try {
     res = await fetch("/api/submit-answer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ participantId, selectedOptionIndex }),
+      body: JSON.stringify({ participantId, secret, options: answer.options, text: answer.text }),
     });
   } catch {
     throw new SubmitError("network");

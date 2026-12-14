@@ -2,7 +2,7 @@
 
 import { memo, useEffect } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2, Loader2, SkipForward } from "lucide-react";
+import { CheckCircle2, Keyboard, Loader2, SkipForward } from "lucide-react";
 import { sfx } from "@/lib/sounds";
 import { useTimeLeft } from "@/lib/timing";
 import type { Question } from "@/types/quiz";
@@ -112,27 +112,51 @@ export default memo(function QuestionView({
         )}
       </div>
 
-      <div className="grid flex-1 grid-cols-2 gap-5">
-        {HOST_OPTIONS.map((o, i) => {
-          const Icon = o.icon;
-          const correct = revealed && i === question.correct_option_index;
-          return (
-            <motion.div
-              key={i}
-              initial={{ y: 40, opacity: 0 }}
-              animate={{ y: 0, opacity: revealed && !correct ? 0.35 : 1 }}
-              transition={{ delay: i * 0.08 }}
-              className={`flex items-center gap-5 rounded-3xl px-7 py-6 ${o.bg} ${o.shadow} ${
-                correct ? "ring-8 ring-white" : ""
-              }`}
-            >
-              <Icon className="h-12 w-12 shrink-0 fill-white text-white lg:h-16 lg:w-16" />
-              <span className="flex-1 text-3xl font-extrabold leading-tight lg:text-4xl">{question.options[i]}</span>
-              {correct && <CheckCircle2 className="h-14 w-14 shrink-0 text-white" />}
-            </motion.div>
-          );
-        })}
-      </div>
+      {question.question_type !== "quiz" && (
+        <p className="text-center text-2xl font-extrabold text-white/90">
+          {question.question_type === "multi"
+            ? t.question.hintMulti
+            : question.question_type === "poll"
+              ? t.question.hintPoll
+              : question.question_type === "true_false"
+                ? t.question.hintTrueFalse
+                : null}
+        </p>
+      )}
+
+      {question.question_type === "type_answer" ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-3xl bg-black/25 p-8 text-center">
+          <Keyboard className="h-20 w-20 text-white/80" />
+          <p className="text-4xl font-black">{t.question.typeOnPhone}</p>
+          {revealed && (
+            <p className="rounded-2xl bg-emerald-500 px-6 py-3 text-3xl font-black">✔ {question.options.join(" / ")}</p>
+          )}
+        </div>
+      ) : (
+        <div className="grid flex-1 grid-cols-2 gap-5">
+          {question.options.map((text, i) => {
+            const o = HOST_OPTIONS[i];
+            const Icon = o.icon;
+            const correct = revealed && question.correct_options.includes(i);
+            const dim = revealed && question.question_type !== "poll" && !correct;
+            return (
+              <motion.div
+                key={i}
+                initial={{ y: 40, opacity: 0 }}
+                animate={{ y: 0, opacity: dim ? 0.35 : 1 }}
+                transition={{ delay: i * 0.08 }}
+                className={`flex items-center gap-5 rounded-3xl px-7 py-6 ${o.bg} ${o.shadow} ${
+                  correct ? "ring-8 ring-white" : ""
+                }`}
+              >
+                <Icon className="h-12 w-12 shrink-0 fill-white text-white lg:h-16 lg:w-16" />
+                <span className="flex-1 text-3xl font-extrabold leading-tight lg:text-4xl">{text}</span>
+                {correct && <CheckCircle2 className="h-14 w-14 shrink-0 text-white" />}
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 });

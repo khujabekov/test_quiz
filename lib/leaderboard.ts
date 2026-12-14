@@ -7,8 +7,9 @@ export type LeaderRow = {
   gained: number;
   rank: number;
   prevRank: number;
-  /** null = did not answer this round */
+  /** null = did not answer this round, or voted in a poll (see `answered`) */
   correct: boolean | null;
+  answered: boolean;
   streak: number;
 };
 
@@ -25,7 +26,7 @@ export function buildRows(participants: Participant[], roundAnswers: Answer[]): 
   const byParticipant = new Map(roundAnswers.map((a) => [a.participant_id, a]));
   const withGain = participants.map((p) => {
     const a = byParticipant.get(p.id);
-    return { ...p, gained: a?.points_earned ?? 0, correct: a ? a.is_correct : null };
+    return { ...p, gained: a?.points_earned ?? 0, correct: a ? a.is_correct : null, answered: !!a };
   });
   const prevRank = new Map(
     [...withGain]
@@ -41,6 +42,7 @@ export function buildRows(participants: Participant[], roundAnswers: Answer[]): 
     rank: i + 1,
     prevRank: prevRank.get(p.id) ?? i + 1,
     correct: p.correct,
+    answered: p.answered,
     streak: p.streak,
   }));
 }

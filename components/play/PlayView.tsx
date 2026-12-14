@@ -8,7 +8,8 @@ import { submitAnswer, SubmitError, supabase } from "@/lib/supabase";
 import { questionDeadline, useClockOffset, usePassed, useWakeLock, vibrate } from "@/lib/timing";
 import type { MyAnswer, Participant, Session, SessionQuestion } from "@/types/quiz";
 import { useI18n } from "@/components/I18nProvider";
-import AnswerScreen from "./AnswerScreen";
+import AnswerScreen, { type PlayerAnswer } from "./AnswerScreen";
+import HomeworkPlay from "./HomeworkPlay";
 import JoinScreen from "./JoinScreen";
 import {
   FinishedScreen,
@@ -34,14 +35,16 @@ export default function PlayView() {
   const [question, setQuestion] = useState<SessionQuestion | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [myAnswer, setMyAnswer] = useState<MyAnswer | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<PlayerAnswer | null>(null);
+  /** Last answer that failed to send, so a retry starts from what the player had. */
+  const [retryDraft, setRetryDraft] = useState<PlayerAnswer | null>(null);
   const [send, setSend] = useState<SendState>("idle");
   const [error, setError] = useState("");
   const [lobbyCount, setLobbyCount] = useState<number | null>(null);
   const [connected, setConnected] = useState(true);
   const [answerFor, setAnswerFor] = useState<string | null>(null); // question id whose answer lookup finished
   const offset = useClockOffset(supabase);
-  const selectedRef = useRef<number | null>(null);
+  const selectedRef = useRef<PlayerAnswer | null>(null);
   selectedRef.current = selected;
 
   const leave = useCallback(() => {
@@ -104,8 +107,11 @@ export default function PlayView() {
     );
   }, [me, leave]);
 
+  // Homework runs its own flow (HomeworkPlay): none of the live polling below.
+  const live = session?.mode !== "homework";
+
   useEffect(() => {
-    if (!me) return;
+    if (!me || !live) return;
     const ch = supabase
       .channel(`play-${me.sessionId}`)
       .on(
@@ -121,10 +127,10 @@ export default function PlayView() {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [me, refetchSession]);
+  }, [me, live, refetchSession]);
 
   useEffect(() => {
-    if (!me) return;
+    if (!me || !live) return;
     const id = setInterval(refetchSession, !connected ? 3000 : session?.status === "waiting" ? 5000 : 10000);
     const wake = () => document.visibilityState === "visible" && refetchSession();
     document.addEventListener("visibilitychange", wake); // phone unlocked / tab refocused
@@ -134,14 +140,14 @@ export default function PlayView() {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [me, connected, refetchSession, session?.status]);
+  }, [me, live, connected, refetchSession, session?.status]);
 
   // ---- Load question / answer / scores when the phase changes -----------
   const status = session?.status;
   const qIndex = session?.current_question_index ?? 0;
   const startedAt = session?.question_started_at ?? null;
   useEffect(() => {
-    if (!me || !status) return;
+    if (!me || !status || !live) return;
     let cancelled = false;
     setAnswerFor(null); // result screen waits until this phase's answer lookup finishes
     (async () => {
@@ -162,6 +168,7 @@ export default function PlayView() {
           for (let attempt = 0; attempt < 6; attempt++) {
             const { data, error } = await supabase.rpc("my_answer", {
               p_participant_id: me.participantId,
+              p_secret: me.secret,
               p_question_id: q.id,
             });
             if (cancelled) return;
@@ -174,7 +181,7 @@ export default function PlayView() {
           setMyAnswer(a);
           setAnswerFor(q.id);
           if (a) {
-            setSelected(a.selected_option_index);
+            setSelected({ options: a.selected_options, text: a.text_answer });
             setSend("sent");
           }
         }
@@ -187,12 +194,13 @@ export default function PlayView() {
     return () => {
       cancelled = true;
     };
-  }, [me, status, qIndex]);
+  }, [me, live, status, qIndex]);
 
   // New question → unlock buttons
   useEffect(() => {
     if (status === "question_active") {
       setSelected(null);
+      setRetryDraft(null);
       setSend("idle");
       setMyAnswer(null);
       setError("");
@@ -206,23 +214,25 @@ export default function PlayView() {
       : null;
   const timeUp = usePassed(deadline);
 
-  useWakeLock(!!me && !!session && session.status !== "finished");
+  useWakeLock(!!me && !!session && live && session.status !== "finished");
 
-  async function pick(i: number) {
+  async function answer(a: PlayerAnswer) {
     if (!me || selected !== null || !question) return;
-    setSelected(i);
+    setSelected(a);
     setSend("sending");
     setError("");
     try {
       vibrate(30);
-      await submitAnswer(me.participantId, i);
+      await submitAnswer(me.participantId, me.secret, a);
       setSend("sent");
+      setRetryDraft(null);
     } catch (e) {
       const code = e instanceof SubmitError ? e.code : "";
       if (code === "already_answered") setSend("sent");
       else if (code === "time_is_up" || code === "question_not_active") setSend("late");
       else {
         setSelected(null); // network / server problem: allow retry
+        setRetryDraft(a);
         setSend("idle");
         setError(t.play.sendFailed);
       }
@@ -258,8 +268,7 @@ export default function PlayView() {
       return (
         <JoinScreen
           lockedPin={lockedPin}
-          onJoined={(s, p) => {
-            const player = { participantId: p.id, sessionId: s.id, nickname: p.nickname };
+          onJoined={(s, player) => {
             savePlayer(player);
             setSession(s);
             setMe(player);
@@ -268,6 +277,8 @@ export default function PlayView() {
       );
     }
   
+    if (session.mode === "homework") return <HomeworkPlay me={me} onLeave={leave} />;
+
     if (session.status === "waiting") {
       return <WaitingScreen nickname={me.nickname} players={lobbyCount ?? (participants.length || 1)} />;
     }
@@ -284,11 +295,20 @@ export default function PlayView() {
     if (!question || question.order_index !== session.current_question_index) return <Spinner />;
   
     if (session.status === "question_active") {
-      if (selected !== null && send !== "late") return <SubmittedScreen selected={selected} sending={send === "sending"} />;
+      if (selected !== null && send !== "late") {
+        return <SubmittedScreen answer={selected} question={question} sending={send === "sending"} />;
+      }
       if (send === "late" || timeUp) return <TimesUpScreen late={send === "late"} />;
       return (
         <>
-          <AnswerScreen question={question} deadline={deadline} disabled={false} onPick={pick} />
+          <AnswerScreen
+            key={question.id}
+            question={question}
+            deadline={deadline}
+            disabled={false}
+            initial={retryDraft}
+            onAnswer={answer}
+          />
           {error && (
             <p className="fixed inset-x-4 top-16 rounded-2xl bg-red-500 px-4 py-3 text-center text-lg font-bold shadow-xl">
               {error}

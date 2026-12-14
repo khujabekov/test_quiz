@@ -2,10 +2,12 @@
 
 import { useEffect } from "react";
 import { motion } from "framer-motion";
-import { Check, Clock, Flame, Loader2, X } from "lucide-react";
+import { Check, Clock, Flame, Loader2, Vote, X } from "lucide-react";
+import { correctAnswerText } from "@/lib/quiz-utils";
 import { vibrate } from "@/lib/timing";
 import type { MyAnswer, SessionQuestion } from "@/types/quiz";
 import { HOST_OPTIONS } from "@/components/host/host-styles";
+import type { PlayerAnswer } from "./AnswerScreen";
 import { useI18n } from "@/components/I18nProvider";
 
 function Center({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -57,16 +59,38 @@ export function WaitingScreen({ nickname, players }: { nickname: string; players
   );
 }
 
-export function SubmittedScreen({ selected, sending }: { selected: number; sending: boolean }) {
+export function SubmittedScreen({
+  answer,
+  question,
+  sending,
+}: {
+  answer: PlayerAnswer;
+  question: SessionQuestion;
+  sending: boolean;
+}) {
   const { t } = useI18n();
-  const o = HOST_OPTIONS[selected];
-  const Icon = o.icon;
+  const picked = answer.options ?? [];
+  // One option: the whole screen takes its colour. Several / typed: neutral.
+  const single = picked.length === 1 ? HOST_OPTIONS[picked[0]] : null;
   return (
-    <Center className={o.bg}>
-      <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 300, damping: 14 }}>
-        <Icon className="h-28 w-28 fill-white text-white" />
+    <Center className={single ? single.bg : "bg-violet-700"}>
+      <motion.div
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ type: "spring", stiffness: 300, damping: 14 }}
+        className="flex gap-3"
+      >
+        {picked.map((i) => {
+          const Icon = HOST_OPTIONS[i].icon;
+          return <Icon key={i} className={`${single ? "h-28 w-28" : "h-16 w-16"} fill-white text-white`} />;
+        })}
       </motion.div>
-      <h1 className="text-4xl font-black">{sending ? t.play.sending : t.play.submitted}</h1>
+      {answer.text && (
+        <p className="max-w-full break-words rounded-2xl bg-black/25 px-5 py-3 text-3xl font-black">{answer.text}</p>
+      )}
+      <h1 className="text-4xl font-black">
+        {sending ? t.play.sending : question.question_type === "poll" ? t.play.voted : t.play.submitted}
+      </h1>
       <p className="text-2xl font-bold text-white/90">{t.play.waitingOthers}</p>
     </Center>
   );
@@ -99,22 +123,42 @@ export function ResultScreen({
   streak: number;
 }) {
   const { t, locale } = useI18n();
+  const poll = question?.question_type === "poll";
   const correct = answer?.is_correct === true;
-  const bg = !answer ? "bg-slate-700" : correct ? "bg-emerald-500" : "bg-red-500";
+  const bg = !answer ? "bg-slate-700" : poll ? "bg-violet-600" : correct ? "bg-emerald-500" : "bg-red-500";
   useEffect(() => {
-    vibrate(correct ? [40, 60, 40] : 250);
-  }, [correct]);
-  const ci = question?.correct_option_index;
+    if (!poll) vibrate(correct ? [40, 60, 40] : 250);
+  }, [correct, poll]);
+  const answerText =
+    question?.options && question.correct_options
+      ? correctAnswerText({
+          question_type: question.question_type,
+          options: question.options,
+          correct_options: question.correct_options,
+        })
+      : "";
   return (
     <Center className={bg}>
       <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 250, damping: 12 }}>
-        {correct ? <Check className="h-28 w-28" strokeWidth={4} /> : <X className="h-28 w-28" strokeWidth={4} />}
+        {poll && answer ? (
+          <Vote className="h-28 w-28" />
+        ) : correct ? (
+          <Check className="h-28 w-28" strokeWidth={4} />
+        ) : (
+          <X className="h-28 w-28" strokeWidth={4} />
+        )}
       </motion.div>
-      <h1 className="text-5xl font-black">{!answer ? t.play.noAnswer : correct ? t.play.correct : t.play.incorrect}</h1>
+      <h1 className="text-5xl font-black">
+        {!answer ? t.play.noAnswer : poll ? t.play.voted : correct ? t.play.correct : t.play.incorrect}
+      </h1>
+      {poll && answer && <p className="text-xl font-bold text-white/90">{t.play.pollThanks}</p>}
       {correct && <p className="text-4xl font-black">{t.play.points(answer.points_earned ?? 0)}</p>}
-      {!correct && ci != null && question && (
+      {!correct && !poll && answer?.text_answer && (
+        <p className="max-w-full break-words text-xl font-bold text-white/90">{t.play.yourAnswer(answer.text_answer)}</p>
+      )}
+      {!correct && !poll && answerText && (
         <p className="rounded-2xl bg-black/25 px-4 py-2 text-xl font-bold">
-          {t.play.correctAnswer(HOST_OPTIONS[ci].label, question.options[ci])}
+          {question?.question_type === "type_answer" ? t.play.acceptedAnswers(answerText) : t.play.correctAnswerText(answerText)}
         </p>
       )}
       {streak >= 2 && (

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Lang } from "./config";
 
 /*
- * All UI text. `en` defines the shape; `uz` must match it (TypeScript checks).
+ * All UI text. `en` defines the shape; `uz` and `ru` must match it (TypeScript checks).
  * Uzbek uses the Latin script with ‘ for o‘/g‘ and ’ for the tutuq belgisi.
  */
 
@@ -21,7 +21,8 @@ const en = {
     subtitle: "Enter the admin PIN to continue",
     placeholder: "PIN",
     wrongPin: "Wrong PIN. Try again!",
-    dbMismatch: "PIN matches .env.local but not the database. Update app_config.admin_pin_sha256 (see .env.example).",
+    tooShort: (n: number) =>
+      `The PIN must be at least ${n} characters. If yours is shorter, set a longer one in Supabase (see README, step 1.3).`,
     submit: "Let’s go!",
   },
 
@@ -62,7 +63,7 @@ const en = {
   },
 
   history: {
-    status: { waiting: "Lobby open", inProgress: "In progress", finished: "Finished" },
+    status: { waiting: "Lobby open", inProgress: "In progress", finished: "Finished", homeworkOpen: "Homework · open" },
     title: "Past sessions",
     only: "Only",
     showAll: "show all quizzes",
@@ -82,12 +83,56 @@ const en = {
     showMore: "Show more",
   },
 
+  homework: {
+    assign: "Homework",
+    assignTitle: "Assign as homework",
+    assignText:
+      "Students play on their own phones, at their own pace, until the deadline. Every question keeps its timer, and reloading the page does not reset it.",
+    deadline: "Deadline",
+    deadlinePast: "Pick a deadline in the future.",
+    create: "Assign",
+    badge: "Homework",
+    share: "Share with the class",
+    shareText: "Students open the link or scan the code, then type a nickname.",
+    copyLink: "Copy link",
+    copied: "Copied!",
+    due: (date: string) => `Due ${date}`,
+    closed: "Closed",
+    closeNow: "Close now",
+    confirmClose: "Close this homework now? Students will not be able to answer any more.",
+    extend: "+1 day",
+    summary: (joined: number, finished: number) => `${joined} joined · ${finished} finished`,
+    student: "Student",
+    progress: "Progress",
+    correct: "Correct",
+    score: "Score",
+    state: "Status",
+    stateDone: "Finished",
+    stateWorking: "Working",
+    stateNotStarted: "Not started",
+    empty: "No one has joined yet. Share the link above.",
+    // Player side
+    intro: (n: number) => `Homework · ${n} question${n === 1 ? "" : "s"}`,
+    introText: "Each question has a timer. Once you start, it keeps running even if you close the page.",
+    start: "Start",
+    next: "Next question",
+    finish: "See my result",
+    questionOf: (i: number, n: number) => `Question ${i} of ${n}`,
+    timeUp: "Time’s up — this one counts as unanswered.",
+    doneTitle: "All done!",
+    doneText: "Your answers are saved. Your place can still change while classmates finish.",
+    closedTitle: "This homework is closed",
+    closedText: "The teacher closed it or the deadline has passed.",
+  },
+
   editor: {
     loadFailed: "Failed to load quiz",
     needTitle: "Give your quiz a title.",
     needQuestion: "Add at least one question.",
     needsFixing: (n: number, more: number) => `Question ${n} needs fixing${more > 0 ? ` (+${more} more)` : ""}.`,
     saveFailed: "Save failed",
+    quizIsLive:
+      "This quiz is being played right now or assigned as open homework. Finish the game or close the homework first, then edit it.",
     editTitle: "Edit quiz",
     newTitle: "New quiz",
     titlePlaceholder: "Quiz title",
@@ -129,10 +174,32 @@ const en = {
     correctBadge: "Correct",
     shortcuts: "Enter: next field · Ctrl+Enter: new question · Alt+1–4: correct answer",
     drag: "Drag to reorder",
+    typeLabel: "Question type",
+    types: {
+      quiz: "Quiz",
+      true_false: "True / False",
+      multi: "Multiple answers",
+      poll: "Poll",
+      type_answer: "Type answer",
+    } as Record<"quiz" | "true_false" | "multi" | "poll" | "type_answer", string>,
+    tfTrue: "True",
+    tfFalse: "False",
+    pickCorrectMulti: "Mark every correct answer",
+    addOption: "Add option",
+    removeOption: (l: string) => `Remove option ${l}`,
+    pollNote: "Poll: no right answer and no points — the class just votes.",
+    multiNote: "Players must pick exactly the right set to score.",
+    typeAnswerNote:
+      "Players type the answer. Any of these counts as correct; capitals, extra spaces, apostrophe styles and a final dot are ignored.",
+    answerPlaceholder: (n: number) => `Accepted answer ${n}`,
+    addAnswer: "Add another accepted spelling",
+    removeAnswer: "Remove this answer",
     errors: {
       question: "Question text is empty",
       option: (l: string) => `Option ${l} is empty`,
       correct: "Mark the correct answer",
+      correctMulti: "Mark at least one correct answer",
+      answers: "Add at least one accepted answer",
     },
   },
 
@@ -156,15 +223,18 @@ const en = {
     formats: "Supported formats",
     formatTxt: (
       <>
-        <b>.txt / .docx</b> — question line, then <code>A)</code> <code>B)</code> <code>C)</code> <code>D)</code>{" "}
-        lines. Mark the correct one with <code>*B) text</code> or an <code>Answer: B</code> line. Optional{" "}
-        <code>Time: 30</code>.
+        <b>.txt / .docx</b> — question line, then 2–4 <code>A)</code> <code>B)</code> <code>C)</code>{" "}
+        <code>D)</code> lines. Mark the correct one with <code>*B) text</code> or an <code>Answer: B</code> line
+        (several = multiple answers: <code>Answer: A, C</code>). Optional <code>Time: 30</code> and{" "}
+        <code>Type: tf / multi / poll / text</code>; a typed answer lists its spellings:{" "}
+        <code>Answer: Tashkent | Toshkent</code>.
       </>
     ) as ReactNode,
     formatXlsx: (
       <>
-        <b>.xlsx</b> — columns: Question | Option A | Option B | Option C | Option D | Correct (A/B/C/D) | Time
-        (optional). Times snap to 10/20/30/45/60s.
+        <b>.xlsx</b> — columns: Question | Option A | Option B | Option C | Option D | Correct (A/B/C/D, or
+        &quot;A, C&quot;) | Time (optional) | Type (optional: tf, multi, poll, text). For a typed answer put the accepted
+        spellings in Correct, separated by |. Times snap to 10/20/30/45/60s.
       </>
     ) as ReactNode,
     previewHint: "Edit anything that looks off, or remove questions you don’t want.",
@@ -258,6 +328,10 @@ const en = {
     answered: "Answered",
     endNowTitle: "Stop the timer and show the results now",
     endNow: "Show results now",
+    hintMulti: "More than one answer can be right — pick them all!",
+    hintPoll: "Poll — no wrong answers, just vote",
+    hintTrueFalse: "True or false?",
+    typeOnPhone: "Type your answer on your phone",
   },
 
   result: {
@@ -269,6 +343,10 @@ const en = {
     showAll: (n: number) => `Show all ${n}`,
     streak: (n: number) => `${n} correct in a row`,
     noAnswer: "no answer",
+    voted: "voted",
+    votes: "Votes",
+    typedAnswers: "What the class typed",
+    noTyped: "Nobody typed an answer",
     finish: "Finish Quiz",
     next: "Next Question",
   },
@@ -288,6 +366,7 @@ const en = {
     notFound: "Game not found. Check the PIN.",
     alreadyFinished: "This game has already finished.",
     nicknameTaken: "That nickname is taken — try another!",
+    sessionFull: "This game is full.",
     joinFailed: "Could not join. Please try again.",
     sendFailed: "Could not send — tap again!",
     leftTitle: "You left the game",
@@ -306,7 +385,7 @@ const en = {
     correct: "Correct!",
     incorrect: "Incorrect",
     points: (n: number) => `+${n} pts`,
-    correctAnswer: (label: string, text: string) => `Correct answer: ${label} — ${text}`,
+    correctAnswerText: (text: string) => `Correct answer — ${text}`,
     streak: (n: number) => `${n} in a row!`,
     place: (r: number) => `You are in ${ordinalEn(r)} place!`,
     scoreLine: (score: string, r: number, n: number) => `${score} pts · ${r} of ${n}`,
@@ -314,6 +393,14 @@ const en = {
     totalLine: (r: number, n: number) => `total points · ${r} of ${n}`,
     thanks: "Thanks for playing!",
     questionShort: (n: number) => `Q${n}`,
+    typeYourAnswer: "Type your answer",
+    send: "Send",
+    pickAll: "Pick every right answer, then send",
+    sendPicked: (n: number) => (n === 0 ? "Pick at least one" : `Send ${n} answer${n === 1 ? "" : "s"}`),
+    yourAnswer: (text: string) => `Your answer: ${text}`,
+    voted: "Vote counted!",
+    pollThanks: "Thanks for voting — no wrong answers here.",
+    acceptedAnswers: (text: string) => `Accepted: ${text}`,
   },
 
   export: {
@@ -329,12 +416,23 @@ const en = {
     correct: "Correct",
     correctPct: "Correct %",
     noAnswer: "No answer",
+    type: "Type",
+    typedAnswers: "Typed answers",
     resultsSheet: "Results",
     questionsSheet: "Questions",
   },
 
   templates: {
-    xlsxHeader: ["Question", "Option A", "Option B", "Option C", "Option D", "Correct (A/B/C/D)", "Time (optional)"],
+    xlsxHeader: [
+      "Question",
+      "Option A",
+      "Option B",
+      "Option C",
+      "Option D",
+      "Correct (A/B/C/D)",
+      "Time (optional)",
+      "Type (optional)",
+    ],
     sheet: "Questions",
     txt: `What is 2 + 2?
 A) 3
@@ -357,11 +455,34 @@ B) Paris
 C) Madrid
 D) Berlin
 Answer: B
+
+Water boils at 100 °C at sea level.
+Type: tf
+Answer: A
+
+Which numbers are prime?
+*A) 2
+B) 4
+*C) 5
+D) 9
+
+Which subject do you like most?
+Type: poll
+A) Maths
+B) Science
+C) Art
+
+What is the capital of Uzbekistan?
+Type: text
+Answer: Tashkent | Toshkent
 `,
     rows: [
-      ["What is 2 + 2?", "3", "4", "5", "6", "B", 10],
-      ["Which planet is known as the Red Planet?", "Venus", "Jupiter", "Mars", "Saturn", "C", 20],
-      ["What is the capital of France?", "Rome", "Paris", "Madrid", "Berlin", "B", ""],
+      ["What is 2 + 2?", "3", "4", "5", "6", "B", 10, ""],
+      ["Which planet is known as the Red Planet?", "Venus", "Jupiter", "Mars", "Saturn", "C", 20, ""],
+      ["Water boils at 100 °C at sea level.", "True", "False", "", "", "A", "", "tf"],
+      ["Which numbers are prime?", "2", "4", "5", "9", "A, C", "", "multi"],
+      ["Which subject do you like most?", "Maths", "Science", "Art", "", "", "", "poll"],
+      ["What is the capital of Uzbekistan?", "", "", "", "", "Tashkent | Toshkent", 30, "text"],
     ] as (string | number)[][],
   },
 };
@@ -389,8 +510,8 @@ const uz: Dict = {
     subtitle: "Davom etish uchun admin PIN kodini kiriting",
     placeholder: "PIN",
     wrongPin: "PIN noto‘g‘ri. Qaytadan urinib ko‘ring!",
-    dbMismatch:
-      "PIN .env.local bilan mos, lekin ma’lumotlar bazasi bilan mos emas. app_config.admin_pin_sha256 ni yangilang (.env.example ga qarang).",
+    tooShort: (n) =>
+      `PIN kamida ${n} belgidan iborat bo‘lishi kerak. Sizniki qisqaroq bo‘lsa, Supabase’da uzunroq PIN o‘rnating (README, 1.3-qadam).`,
     submit: "Kirish",
   },
 
@@ -431,7 +552,7 @@ const uz: Dict = {
   },
 
   history: {
-    status: { waiting: "Kutish xonasi ochiq", inProgress: "Davom etmoqda", finished: "Tugagan" },
+    status: { waiting: "Kutish xonasi ochiq", inProgress: "Davom etmoqda", finished: "Tugagan", homeworkOpen: "Uyga vazifa · ochiq" },
     title: "O‘tgan o‘yinlar",
     only: "Faqat",
     showAll: "barcha testlarni ko‘rsatish",
@@ -451,12 +572,55 @@ const uz: Dict = {
     showMore: "Yana ko‘rsatish",
   },
 
+  homework: {
+    assign: "Uyga vazifa",
+    assignTitle: "Uyga vazifa sifatida berish",
+    assignText:
+      "O‘quvchilar muddat tugaguncha o‘z telefonida, o‘z tezligida ishlaydi. Har bir savolning taymeri bor, sahifani qayta yuklash uni qaytadan boshlamaydi.",
+    deadline: "Muddat",
+    deadlinePast: "Kelajakdagi muddatni tanlang.",
+    create: "Berish",
+    badge: "Uyga vazifa",
+    share: "Sinf bilan ulashing",
+    shareText: "O‘quvchilar havolani ochadi yoki kodni skanerlaydi, so‘ng taxallus yozadi.",
+    copyLink: "Havolani nusxalash",
+    copied: "Nusxalandi!",
+    due: (date) => `Muddat: ${date}`,
+    closed: "Yopilgan",
+    closeNow: "Hozir yopish",
+    confirmClose: "Uyga vazifani hozir yopasizmi? O‘quvchilar boshqa javob bera olmaydi.",
+    extend: "+1 kun",
+    summary: (joined, finished) => `${joined} kishi qo‘shildi · ${finished} kishi tugatdi`,
+    student: "O‘quvchi",
+    progress: "Jarayon",
+    correct: "To‘g‘ri",
+    score: "Ball",
+    state: "Holat",
+    stateDone: "Tugatdi",
+    stateWorking: "Ishlamoqda",
+    stateNotStarted: "Boshlamagan",
+    empty: "Hali hech kim qo‘shilmadi. Yuqoridagi havolani ulashing.",
+    intro: (n) => `Uyga vazifa · ${n} ta savol`,
+    introText: "Har bir savolning taymeri bor. Boshlaganingizdan keyin sahifani yopsangiz ham vaqt to‘xtamaydi.",
+    start: "Boshlash",
+    next: "Keyingi savol",
+    finish: "Natijamni ko‘rish",
+    questionOf: (i, n) => `${n} ta savoldan ${i}-savol`,
+    timeUp: "Vaqt tugadi — bu savol javobsiz hisoblanadi.",
+    doneTitle: "Hammasi tayyor!",
+    doneText: "Javoblaringiz saqlandi. Sinfdoshlaringiz tugatguncha o‘rningiz o‘zgarishi mumkin.",
+    closedTitle: "Bu uyga vazifa yopilgan",
+    closedText: "O‘qituvchi uni yopgan yoki muddat tugagan.",
+  },
+
   editor: {
     loadFailed: "Testni yuklab bo‘lmadi",
     needTitle: "Testga nom bering.",
     needQuestion: "Kamida bitta savol qo‘shing.",
     needsFixing: (n, more) => `${n}-savolni tuzatish kerak${more > 0 ? ` (yana ${more} ta)` : ""}.`,
     saveFailed: "Saqlab bo‘lmadi",
+    quizIsLive:
+      "Bu test hozir o‘ynalmoqda yoki ochiq uyga vazifa sifatida berilgan. Avval o‘yinni tugating yoki uyga vazifani yoping, keyin tahrirlang.",
     editTitle: "Testni tahrirlash",
     newTitle: "Yangi test",
     titlePlaceholder: "Test nomi",
@@ -498,10 +662,32 @@ const uz: Dict = {
     correctBadge: "To‘g‘ri",
     shortcuts: "Enter: keyingi maydon · Ctrl+Enter: yangi savol · Alt+1–4: to‘g‘ri javob",
     drag: "Tartibni o‘zgartirish uchun torting",
+    typeLabel: "Savol turi",
+    types: {
+      quiz: "Test",
+      true_false: "To‘g‘ri / Noto‘g‘ri",
+      multi: "Bir nechta javob",
+      poll: "So‘rovnoma",
+      type_answer: "Yozma javob",
+    },
+    tfTrue: "To‘g‘ri",
+    tfFalse: "Noto‘g‘ri",
+    pickCorrectMulti: "Barcha to‘g‘ri javoblarni belgilang",
+    addOption: "Variant qo‘shish",
+    removeOption: (l) => `${l} variantni o‘chirish`,
+    pollNote: "So‘rovnoma: to‘g‘ri javob ham, ball ham yo‘q — sinf shunchaki ovoz beradi.",
+    multiNote: "Ball olish uchun o‘yinchi aynan to‘g‘ri variantlar to‘plamini tanlashi kerak.",
+    typeAnswerNote:
+      "O‘yinchilar javobni yozadi. Quyidagilardan istalgani to‘g‘ri hisoblanadi; katta-kichik harf, ortiqcha bo‘sh joy, apostrof turi va oxiridagi nuqta hisobga olinmaydi.",
+    answerPlaceholder: (n) => `Qabul qilinadigan javob ${n}`,
+    addAnswer: "Yana bir yozilish variantini qo‘shish",
+    removeAnswer: "Bu javobni o‘chirish",
     errors: {
       question: "Savol matni bo‘sh",
       option: (l) => `${l} variant bo‘sh`,
       correct: "To‘g‘ri javobni belgilang",
+      correctMulti: "Kamida bitta to‘g‘ri javobni belgilang",
+      answers: "Kamida bitta qabul qilinadigan javob kiriting",
     },
   },
 
@@ -527,9 +713,11 @@ const uz: Dict = {
     formats: "Qo‘llab-quvvatlanadigan formatlar",
     formatTxt: (
       <>
-        <b>.txt / .docx</b> — savol qatori, keyin <code>A)</code> <code>B)</code> <code>C)</code> <code>D)</code>{" "}
-        qatorlari. To‘g‘ri javobni <code>*B) matn</code> yoki <code>Javob: B</code> qatori bilan belgilang. Ixtiyoriy:{" "}
-        <code>Vaqt: 30</code>.
+        <b>.txt / .docx</b> — savol qatori, keyin 2–4 ta <code>A)</code> <code>B)</code> <code>C)</code>{" "}
+        <code>D)</code> qatori. To‘g‘ri javobni <code>*B) matn</code> yoki <code>Javob: B</code> qatori bilan
+        belgilang (bir nechtasi bo‘lsa: <code>Javob: A, C</code>). Ixtiyoriy: <code>Vaqt: 30</code> va{" "}
+        <code>Tur: tf / multi / so‘rovnoma / yozma</code>; yozma javob uchun barcha yozilishlari:{" "}
+        <code>Javob: Toshkent | Tashkent</code>.
       </>
     ),
     formatXlsx: (
@@ -629,6 +817,10 @@ const uz: Dict = {
     answered: "javob berdi",
     endNowTitle: "Taymerni to‘xtatib, natijalarni hozir ko‘rsatish",
     endNow: "Natijalarni hozir ko‘rsatish",
+    hintMulti: "Bir nechta javob to‘g‘ri bo‘lishi mumkin — hammasini tanlang!",
+    hintPoll: "So‘rovnoma — noto‘g‘ri javob yo‘q, shunchaki ovoz bering",
+    hintTrueFalse: "To‘g‘rimi yoki noto‘g‘ri?",
+    typeOnPhone: "Javobni telefoningizda yozing",
   },
 
   result: {
@@ -640,6 +832,10 @@ const uz: Dict = {
     showAll: (n) => `Hammasi (${n})`,
     streak: (n) => `Ketma-ket ${n} ta to‘g‘ri`,
     noAnswer: "javob yo‘q",
+    voted: "ovoz berdi",
+    votes: "Ovozlar",
+    typedAnswers: "Sinf yozgan javoblar",
+    noTyped: "Hech kim javob yozmadi",
     finish: "Testni yakunlash",
     next: "Keyingi savol",
   },
@@ -659,6 +855,7 @@ const uz: Dict = {
     notFound: "O‘yin topilmadi. PIN kodni tekshiring.",
     alreadyFinished: "Bu o‘yin allaqachon tugagan.",
     nicknameTaken: "Bu taxallus band — boshqasini tanlang!",
+    sessionFull: "Bu o‘yinda joy qolmadi.",
     joinFailed: "Qo‘shilib bo‘lmadi. Qaytadan urinib ko‘ring.",
     sendFailed: "Yuborib bo‘lmadi — yana bosing!",
     leftTitle: "Siz o‘yindan chiqdingiz",
@@ -677,7 +874,7 @@ const uz: Dict = {
     correct: "To‘g‘ri!",
     incorrect: "Noto‘g‘ri",
     points: (n) => `+${n} ball`,
-    correctAnswer: (label, text) => `To‘g‘ri javob: ${label} — ${text}`,
+    correctAnswerText: (text) => `To‘g‘ri javob — ${text}`,
     streak: (n) => `Ketma-ket ${n} ta!`,
     place: (r) => `Siz ${r}-o‘rindasiz!`,
     scoreLine: (score, r, n) => `${score} ball · ${n} kishidan ${r}-o‘rin`,
@@ -685,6 +882,14 @@ const uz: Dict = {
     totalLine: (r, n) => `jami ball · ${n} kishidan ${r}-o‘rin`,
     thanks: "O‘ynaganingiz uchun rahmat!",
     questionShort: (n) => `${n}-savol`,
+    typeYourAnswer: "Javobingizni yozing",
+    send: "Yuborish",
+    pickAll: "Barcha to‘g‘ri javoblarni tanlab, yuboring",
+    sendPicked: (n) => (n === 0 ? "Kamida bittasini tanlang" : `${n} ta javobni yuborish`),
+    yourAnswer: (text) => `Sizning javobingiz: ${text}`,
+    voted: "Ovozingiz qabul qilindi!",
+    pollThanks: "Ovoz berganingiz uchun rahmat — bu yerda noto‘g‘ri javob yo‘q.",
+    acceptedAnswers: (text) => `To‘g‘ri javob: ${text}`,
   },
 
   export: {
@@ -700,13 +905,24 @@ const uz: Dict = {
     correct: "To‘g‘ri",
     correctPct: "To‘g‘ri %",
     noAnswer: "Javobsiz",
+    type: "Turi",
+    typedAnswers: "Yozilgan javoblar",
     resultsSheet: "Natijalar",
     questionsSheet: "Savollar",
   },
 
   templates: {
     // "Savol" in the first header cell lets the parser skip the header row.
-    xlsxHeader: ["Savol", "A variant", "B variant", "C variant", "D variant", "To‘g‘ri (A/B/C/D)", "Vaqt (ixtiyoriy)"],
+    xlsxHeader: [
+      "Savol",
+      "A variant",
+      "B variant",
+      "C variant",
+      "D variant",
+      "To‘g‘ri (A/B/C/D)",
+      "Vaqt (ixtiyoriy)",
+      "Tur (ixtiyoriy)",
+    ],
     sheet: "Savollar",
     txt: `2 + 2 nechiga teng?
 A) 3
@@ -729,13 +945,525 @@ B) Toshkent
 C) Buxoro
 D) Xiva
 Javob: B
+
+Dengiz sathida suv 100 °C da qaynaydi.
+Tur: tf
+Javob: A
+
+Qaysi sonlar tub sonlar?
+*A) 2
+B) 4
+*C) 5
+D) 9
+
+Sizga qaysi fan ko‘proq yoqadi?
+Tur: so‘rovnoma
+A) Matematika
+B) Fizika
+C) Tasviriy san’at
+
+Amir Temur qaysi shaharda tug‘ilgan?
+Tur: yozma
+Javob: Kesh | Shahrisabz
 `,
     rows: [
-      ["2 + 2 nechiga teng?", "3", "4", "5", "6", "B", 10],
-      ["Qaysi sayyora “Qizil sayyora” deb ataladi?", "Venera", "Yupiter", "Mars", "Saturn", "C", 20],
-      ["O‘zbekistonning poytaxti qaysi shahar?", "Samarqand", "Toshkent", "Buxoro", "Xiva", "B", ""],
+      ["2 + 2 nechiga teng?", "3", "4", "5", "6", "B", 10, ""],
+      ["Qaysi sayyora “Qizil sayyora” deb ataladi?", "Venera", "Yupiter", "Mars", "Saturn", "C", 20, ""],
+      ["Dengiz sathida suv 100 °C da qaynaydi.", "To‘g‘ri", "Noto‘g‘ri", "", "", "A", "", "tf"],
+      ["Qaysi sonlar tub sonlar?", "2", "4", "5", "9", "A, C", "", "multi"],
+      ["Sizga qaysi fan ko‘proq yoqadi?", "Matematika", "Fizika", "Tasviriy san’at", "", "", "", "so‘rovnoma"],
+      ["Amir Temur qaysi shaharda tug‘ilgan?", "", "", "", "", "Kesh | Shahrisabz", 30, "yozma"],
     ],
   },
 };
 
-export const DICTS: Record<Lang, Dict> = { en, uz };
+/** Russian plural: 1 вопрос, 2 вопроса, 5 вопросов. */
+function pluralRu(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+const questionsRu = (n: number) => `${n} ${pluralRu(n, "вопрос", "вопроса", "вопросов")}`;
+
+const ru: Dict = {
+  languageLabel: "Язык",
+
+  home: {
+    title: "Классная викторина",
+    pinPlaceholder: "PIN-код игры",
+    enter: "Войти",
+    teacherLogin: "Вход для учителя",
+  },
+
+  login: {
+    title: "Вход для учителя",
+    subtitle: "Введите PIN администратора",
+    placeholder: "PIN",
+    wrongPin: "Неверный PIN. Попробуйте ещё раз!",
+    tooShort: (n) =>
+      `PIN должен быть не короче ${n} символов. Если ваш короче, задайте новый в Supabase (README, шаг 1.3).`,
+    submit: "Войти",
+  },
+
+  common: {
+    close: "Закрыть",
+    cancel: "Отмена",
+    allQuizzes: "Все викторины",
+    seconds: (t) => `${t} с`,
+    questionCount: (n) => questionsRu(n),
+    preview: (n) => `Просмотр (${n})`,
+    needFixing: (n) => `Нужно исправить: ${n}`,
+    addToQuiz: (n) => `Добавить ${questionsRu(n)}`,
+    reconnecting: "Переподключение…",
+    pin: (p) => `PIN ${p}`,
+  },
+
+  list: {
+    title: "Мои викторины",
+    historyTitle: "Прошлые игры и результаты",
+    history: "История",
+    newQuiz: "Новая викторина",
+    logout: "Выйти",
+    search: "Поиск викторин…",
+    emptyTitle: "Викторин пока нет",
+    emptyText: "Создайте вручную или импортируйте файл .docx, .xlsx или .txt.",
+    noMatch: (s) => `Ничего не найдено по запросу «${s}».`,
+    addFirst: "Сначала добавьте вопросы",
+    startTitle: "Начать игру в классе",
+    start: "Начать игру",
+    edit: "Редактировать",
+    duplicate: "Копировать",
+    pastSessions: "Прошлые игры",
+    delete: "Удалить",
+    copySuffix: " (копия)",
+    copyFailed: "Не удалось скопировать викторину",
+    confirmDelete: (title) => `Удалить «${title}» со всеми вопросами и прошлыми играми? Это нельзя отменить.`,
+  },
+
+  history: {
+    status: { waiting: "Лобби открыто", inProgress: "Идёт игра", finished: "Завершена", homeworkOpen: "Домашнее · открыто" },
+    title: "Прошлые игры",
+    only: "Только",
+    showAll: "показать все викторины",
+    subtitle: "Скачайте результаты снова, вернитесь к игре или удалите старые.",
+    emptyTitle: "Игр пока нет",
+    emptyText: "Начните игру из списка викторин.",
+    deletedQuiz: "Удалённая викторина",
+    openPodium: "Открыть пьедестал",
+    continueHosting: "Продолжить игру",
+    podium: "Пьедестал",
+    resume: "Продолжить",
+    downloadCsv: "Скачать CSV",
+    downloadExcel: "Скачать Excel",
+    deleteSession: "Удалить игру",
+    confirmDelete: (pin) => `Удалить игру с PIN ${pin} и все ответы игроков? Это нельзя отменить.`,
+    showMore: "Показать ещё",
+  },
+
+  homework: {
+    assign: "Домашнее задание",
+    assignTitle: "Задать как домашнее задание",
+    assignText:
+      "Ученики проходят викторину на своих телефонах в своём темпе до срока сдачи. У каждого вопроса есть таймер, и перезагрузка страницы его не сбрасывает.",
+    deadline: "Срок сдачи",
+    deadlinePast: "Выберите срок в будущем.",
+    create: "Задать",
+    badge: "Домашнее задание",
+    share: "Поделитесь с классом",
+    shareText: "Ученики открывают ссылку или сканируют код и вводят имя.",
+    copyLink: "Скопировать ссылку",
+    copied: "Скопировано!",
+    due: (date) => `Срок: ${date}`,
+    closed: "Закрыто",
+    closeNow: "Закрыть сейчас",
+    confirmClose: "Закрыть домашнее задание сейчас? Ученики больше не смогут отвечать.",
+    extend: "+1 день",
+    summary: (joined, finished) => `Присоединились: ${joined} · Завершили: ${finished}`,
+    student: "Ученик",
+    progress: "Прогресс",
+    correct: "Верно",
+    score: "Баллы",
+    state: "Статус",
+    stateDone: "Завершил",
+    stateWorking: "В процессе",
+    stateNotStarted: "Не начал",
+    empty: "Пока никто не присоединился. Поделитесь ссылкой выше.",
+    intro: (n) => `Домашнее задание · ${questionsRu(n)}`,
+    introText: "У каждого вопроса есть таймер. После начала он идёт, даже если закрыть страницу.",
+    start: "Начать",
+    next: "Следующий вопрос",
+    finish: "Мой результат",
+    questionOf: (i, n) => `Вопрос ${i} из ${n}`,
+    timeUp: "Время вышло — этот вопрос засчитан без ответа.",
+    doneTitle: "Готово!",
+    doneText: "Ваши ответы сохранены. Место ещё может измениться, пока одноклассники проходят задание.",
+    closedTitle: "Это домашнее задание закрыто",
+    closedText: "Учитель закрыл его или срок сдачи прошёл.",
+  },
+
+  editor: {
+    loadFailed: "Не удалось загрузить викторину",
+    needTitle: "Дайте викторине название.",
+    needQuestion: "Добавьте хотя бы один вопрос.",
+    needsFixing: (n, more) => `Вопрос ${n} нужно исправить${more > 0 ? ` (и ещё ${more})` : ""}.`,
+    saveFailed: "Не удалось сохранить",
+    quizIsLive:
+      "Эта викторина сейчас идёт или задана как открытое домашнее задание. Сначала завершите игру или закройте задание, затем редактируйте.",
+    editTitle: "Редактирование викторины",
+    newTitle: "Новая викторина",
+    titlePlaceholder: "Название викторины",
+    descriptionPlaceholder: "Описание (необязательно)",
+    draftFound: (n) => `У вас есть несохранённый черновик этой викторины (${questionsRu(n)}).`,
+    restore: "Восстановить черновик",
+    discard: "Удалить",
+    questions: (n) => `Вопросы (${n})`,
+    collapseAll: "Свернуть все",
+    expandAll: "Развернуть все",
+    generateAi: "Создать с помощью ИИ",
+    import: "Вставить / импорт",
+    setAllTimes: "Время для всех вопросов:",
+    addQuestion: "Добавить вопрос",
+    save: "Сохранить викторину",
+  },
+
+  card: {
+    empty: "Пустой вопрос",
+    hasImage: "Есть картинка",
+    fix: "Исправить",
+    duplicate: "Копировать вопрос",
+    remove: "Удалить вопрос",
+    correct: (l) => `Верно: ${l}`,
+    pickCorrect: "Отметьте правильный ответ",
+    moveUp: "Выше",
+    moveDown: "Ниже",
+    collapse: "Свернуть",
+    questionPlaceholder: "Введите вопрос…  (Enter → следующее поле)",
+    imageAlt: "Картинка к вопросу",
+    replaceImage: "Заменить картинку",
+    removeImage: "Удалить картинку",
+    addingImage: "Добавляем картинку…",
+    addImage: "Добавить картинку (необязательно) — нажмите, перетащите или вставьте",
+    imageFailed: "Не удалось добавить картинку.",
+    option: (l) => `Вариант ${l}`,
+    markCorrectTitle: (n) => `Отметить как верный (Alt+${n})`,
+    markCorrectAria: (l) => `Отметить вариант ${l} как верный`,
+    correctBadge: "Верно",
+    shortcuts: "Enter: следующее поле · Ctrl+Enter: новый вопрос · Alt+1–4: верный ответ",
+    drag: "Перетащите, чтобы изменить порядок",
+    typeLabel: "Тип вопроса",
+    types: {
+      quiz: "Тест",
+      true_false: "Верно / Неверно",
+      multi: "Несколько ответов",
+      poll: "Опрос",
+      type_answer: "Ввод ответа",
+    },
+    tfTrue: "Верно",
+    tfFalse: "Неверно",
+    pickCorrectMulti: "Отметьте все правильные ответы",
+    addOption: "Добавить вариант",
+    removeOption: (l) => `Удалить вариант ${l}`,
+    pollNote: "Опрос: нет правильного ответа и баллов — класс просто голосует.",
+    multiNote: "Чтобы получить баллы, нужно выбрать ровно все правильные варианты.",
+    typeAnswerNote:
+      "Ученики вводят ответ сами. Любой из этих вариантов засчитывается; регистр, лишние пробелы, вид апострофа и точка в конце не учитываются.",
+    answerPlaceholder: (n) => `Принимаемый ответ ${n}`,
+    addAnswer: "Добавить ещё одно написание",
+    removeAnswer: "Удалить этот ответ",
+    errors: {
+      question: "Текст вопроса пуст",
+      option: (l) => `Вариант ${l} пуст`,
+      correct: "Отметьте правильный ответ",
+      correctMulti: "Отметьте хотя бы один правильный ответ",
+      answers: "Добавьте хотя бы один принимаемый ответ",
+    },
+  },
+
+  import: {
+    noQuestionsText: "Вопросы не найдены. Каждый вопрос — строка текста, а затем строки A) B) C) D).",
+    noQuestionsFile: "Вопросы не найдены. Проверьте формат ниже или скачайте шаблон.",
+    parseFailed: "Не удалось прочитать файл",
+    title: "Импорт вопросов",
+    subtitle: "Вставьте текст или загрузите .docx / .xlsx / .txt",
+    pasteLabel: "Вставьте вопросы",
+    pastePlaceholder:
+      "1. Сколько будет 2 + 2?\nA) 3\n*B) 4\nC) 5\nD) 6\n\n2. Столица Франции?\nA) Рим\nB) Париж\nC) Мадрид\nD) Берлин\nОтвет: B",
+    pasteHint: (
+      <>
+        Скопируйте из Word / Telegram. Отметьте верный ответ так: <code>*B)</code> или строкой{" "}
+        <code>Ответ: B</code>.
+      </>
+    ),
+    preview: "Просмотр",
+    drop: "Перетащите файл сюда или нажмите, чтобы выбрать",
+    templates: "Шаблоны:",
+    formats: "Поддерживаемые форматы",
+    formatTxt: (
+      <>
+        <b>.txt / .docx</b> — строка вопроса, затем 2–4 строки <code>A)</code> <code>B)</code> <code>C)</code>{" "}
+        <code>D)</code> (можно и <code>А) Б) В) Г)</code>). Верный ответ: <code>*B) текст</code> или строка{" "}
+        <code>Ответ: B</code> (несколько: <code>Ответ: A, C</code>). Необязательно: <code>Время: 30</code> и{" "}
+        <code>Тип: tf / multi / опрос / текст</code>; для ввода ответа перечислите написания:{" "}
+        <code>Ответ: Ташкент | Toshkent</code>.
+      </>
+    ),
+    formatXlsx: (
+      <>
+        <b>.xlsx</b> — столбцы: Вопрос | Вариант A | Вариант B | Вариант C | Вариант D | Верный (A/B/C/D или
+        &quot;A, C&quot;) | Время (необязательно) | Тип (необязательно: tf, multi, опрос, текст). Для ввода ответа
+        укажите написания в столбце «Верный» через |. Время округляется до 10/20/30/45/60 с.
+      </>
+    ),
+    previewHint: "Исправьте всё, что выглядит неверно, или удалите лишние вопросы.",
+  },
+
+  ai: {
+    title: "Создать с помощью ИИ",
+    subtitle: "Выберите настройки. Вы проверите каждый вопрос перед добавлением.",
+    topic: "Тема",
+    topicPlaceholder: "например: Дроби, Фотосинтез, Амир Темур",
+    grade: "Класс / уровень (необязательно)",
+    gradePlaceholder: "например: 7 класс, 1 курс университета",
+    count: "Количество вопросов",
+    difficulty: "Сложность",
+    difficulties: { easy: "Лёгкая", medium: "Средняя", hard: "Сложная" },
+    language: "Язык вопросов",
+    time: "Время на вопрос",
+    material: "Учебный материал (необязательно)",
+    materialPlaceholder: "Вставьте абзац из учебника. ИИ будет спрашивать только по этому тексту.",
+    loadFile: "Загрузить .docx / .txt",
+    noText: "В этом файле нет текста.",
+    readFailed: "Не удалось прочитать файл",
+    longFile: (n) => `Файл длинный: будут использованы только первые ${n} символов.`,
+    partial: (got, want) =>
+      `ИИ составил ${got} пригодных вопросов из ${want}. Можно сгенерировать снова или добавить остальные вручную.`,
+    noConnection: "Нет связи с сервером.",
+    writing: "Составляем вопросы… (до минуты)",
+    again: "Сгенерировать снова",
+    generate: (n) => `Создать ${questionsRu(n)}`,
+    reviewHint:
+      "ИИ может ошибаться. Проверьте, что отмеченный ответ действительно верный, исправьте или удалите сомнительное.",
+    model: "Модель ИИ",
+    tiers: { cheap: "Дешёвая", balanced: "Сбалансированная", best: "Лучшее качество" },
+    reasoning: "Размышление",
+    reasoningModes: { auto: "Авто", on: "Вкл", off: "Выкл" },
+    reasoningHints: {
+      auto: "Выключено, если дан учебный материал; включено, если только тема.",
+      on: "Точнее факты, но дольше и дороже.",
+      off: "Быстрее и дешевле; больше фактических ошибок, если дана только тема.",
+    },
+    restored: "Восстановлены вопросы из последней генерации.",
+    discard: "Удалить",
+    errors: {
+      unauthorized: "Сессия администратора истекла. Выйдите и войдите снова.",
+      invalid_request: "Некоторые настройки неверны. Проверьте форму и попробуйте снова.",
+      ai_not_configured: "ИИ не настроен: добавьте OPENROUTER_API_KEY в .env.local и перезапустите сервер.",
+      ai_auth: "OpenRouter отклонил ключ API. Проверьте OPENROUTER_API_KEY.",
+      ai_no_credits: "Баланс OpenRouter пуст. Пополните его на openrouter.ai.",
+      ai_rate_limited: "Слишком много запросов к ИИ. Подождите минуту и попробуйте снова.",
+      ai_timeout: "ИИ отвечал слишком долго. Попробуйте меньше вопросов.",
+      ai_bad_output: "ИИ вернул вопросы в неверном формате. Попробуйте снова.",
+      ai_failed: "Запрос к ИИ не удался. Попробуйте чуть позже.",
+      ai_model_unavailable: "Эта модель сейчас недоступна. Выберите другую.",
+    },
+  },
+
+  libErrors: {
+    unsupported_quiz_file: "Неподдерживаемый тип файла. Используйте .txt, .docx или .xlsx",
+    unsupported_lesson_file: "Неподдерживаемый тип файла. Используйте .txt или .docx",
+    read_failed: "Не удалось прочитать файл",
+    not_image: "Выберите файл изображения.",
+    image_unreadable: "Не удалось открыть это изображение.",
+    image_too_large: "Изображение слишком большое.",
+  },
+
+  host: {
+    notFound: "Игра не найдена.",
+    backToDashboard: "В панель управления",
+    noQuestion: (n) => `В этой викторине нет вопроса №${n}.`,
+    leave: "Выйти с экрана ведущего",
+    mute: "Выключить звуки",
+    unmute: "Включить звуки",
+    soundOn: "Звук вкл",
+    soundOff: "Звук выкл",
+    enterFullscreen: "Во весь экран",
+    exitFullscreen: "Выйти из полноэкранного режима",
+  },
+
+  lobby: {
+    scan: "Отсканируйте QR или откройте",
+    joinPin: "PIN для входа",
+    waiting: "Ждём игроков…",
+    inLobby: "игроков в лобби",
+    start: "Начать викторину",
+    kickConfirm: (name) => `Удалить «${name}» из игры?`,
+    kick: (name) => `Удалить ${name}`,
+  },
+
+  question: {
+    answered: "ответили",
+    endNowTitle: "Остановить таймер и показать результаты",
+    endNow: "Показать результаты",
+    hintMulti: "Верных ответов может быть несколько — выберите все!",
+    hintPoll: "Опрос — неверных ответов нет, просто голосуйте",
+    hintTrueFalse: "Верно или неверно?",
+    typeOnPhone: "Введите ответ на телефоне",
+  },
+
+  result: {
+    questionOf: (i, n) => `Вопрос ${i} из ${n}`,
+    answers: "Ответы",
+    correct: "верно",
+    leaderboard: "Рейтинг",
+    top5: "Топ-5",
+    showAll: (n) => `Показать всех (${n})`,
+    streak: (n) => `${n} верных подряд`,
+    noAnswer: "нет ответа",
+    voted: "проголосовал",
+    votes: "Голоса",
+    typedAnswers: "Что ответил класс",
+    noTyped: "Никто не ввёл ответ",
+    finish: "Завершить викторину",
+    next: "Следующий вопрос",
+  },
+
+  podium: {
+    title: "Итоги",
+    exportCsv: "Экспорт CSV",
+    exportExcel: "Экспорт Excel",
+    dashboard: "Панель управления",
+  },
+
+  play: {
+    title: "Войти в игру",
+    pinPlaceholder: "PIN-код игры",
+    nickname: "Имя",
+    needNickname: "Сначала введите имя!",
+    notFound: "Игра не найдена. Проверьте PIN.",
+    alreadyFinished: "Эта игра уже завершена.",
+    nicknameTaken: "Это имя занято — выберите другое!",
+    sessionFull: "В этой игре нет свободных мест.",
+    joinFailed: "Не удалось войти. Попробуйте ещё раз.",
+    sendFailed: "Не отправилось — нажмите ещё раз!",
+    leftTitle: "Вы вышли из игры",
+    leftText: "Отсканируйте QR-код снова, чтобы вернуться.",
+    joinAnother: "Войти в другую игру",
+    youreIn: "Вы в игре!",
+    watch: "Смотрите на большой экран",
+    playersInLobby: (n) => `${n} ${pluralRu(n, "игрок", "игрока", "игроков")} в лобби`,
+    sending: "Отправляем…",
+    submitted: "Ответ отправлен!",
+    waitingOthers: "Ждём остальных…",
+    tooLate: "Слишком поздно!",
+    timesUp: "Время вышло!",
+    waitingResults: "Ждём результатов…",
+    noAnswer: "Нет ответа",
+    correct: "Верно!",
+    incorrect: "Неверно",
+    points: (n) => `+${n} ${pluralRu(n, "балл", "балла", "баллов")}`,
+    correctAnswerText: (text) => `Правильный ответ — ${text}`,
+    streak: (n) => `${n} подряд!`,
+    place: (r) => `Вы на ${r}-м месте!`,
+    scoreLine: (score, r, n) => `${score} баллов · ${r} из ${n}`,
+    finishedTitle: (r) => (r <= 3 ? `${r}-е место!` : `Ваше место: ${r}`),
+    totalLine: (r, n) => `всего баллов · ${r} из ${n}`,
+    thanks: "Спасибо за игру!",
+    questionShort: (n) => `В${n}`,
+    typeYourAnswer: "Введите ответ",
+    send: "Отправить",
+    pickAll: "Выберите все верные ответы и отправьте",
+    sendPicked: (n) => (n === 0 ? "Выберите хотя бы один" : `Отправить (${n})`),
+    yourAnswer: (text) => `Ваш ответ: ${text}`,
+    voted: "Голос учтён!",
+    pollThanks: "Спасибо за голос — здесь нет неверных ответов.",
+    acceptedAnswers: (text) => `Принимались: ${text}`,
+  },
+
+  export: {
+    rank: "Место",
+    nickname: "Имя",
+    totalScore: "Всего баллов",
+    correctAnswers: "Верных ответов",
+    accuracy: "Точность %",
+    questionPoints: (i) => `Баллы за вопрос ${i}`,
+    question: "Вопрос",
+    correctAnswer: "Правильный ответ",
+    answered: "Ответили",
+    correct: "Верно",
+    correctPct: "Верно %",
+    noAnswer: "Без ответа",
+    type: "Тип",
+    typedAnswers: "Введённые ответы",
+    resultsSheet: "Результаты",
+    questionsSheet: "Вопросы",
+  },
+
+  templates: {
+    // "Вопрос" in the first header cell lets the parser skip the header row.
+    xlsxHeader: [
+      "Вопрос",
+      "Вариант A",
+      "Вариант B",
+      "Вариант C",
+      "Вариант D",
+      "Верный (A/B/C/D)",
+      "Время (необязательно)",
+      "Тип (необязательно)",
+    ],
+    sheet: "Вопросы",
+    txt: `Сколько будет 2 + 2?
+A) 3
+*B) 4
+C) 5
+D) 6
+Время: 10
+
+Какую планету называют Красной?
+A) Венера
+B) Юпитер
+C) Марс
+D) Сатурн
+Ответ: C
+Время: 20
+
+Столица Узбекистана?
+A) Самарканд
+B) Ташкент
+C) Бухара
+D) Хива
+Ответ: B
+
+Вода кипит при 100 °C на уровне моря.
+Тип: tf
+Ответ: A
+
+Какие числа простые?
+*A) 2
+B) 4
+*C) 5
+D) 9
+
+Какой предмет вам нравится больше всего?
+Тип: опрос
+A) Математика
+B) Физика
+C) Рисование
+
+В каком городе родился Амир Темур?
+Тип: текст
+Ответ: Кеш | Шахрисабз
+`,
+    rows: [
+      ["Сколько будет 2 + 2?", "3", "4", "5", "6", "B", 10, ""],
+      ["Какую планету называют Красной?", "Венера", "Юпитер", "Марс", "Сатурн", "C", 20, ""],
+      ["Вода кипит при 100 °C на уровне моря.", "Верно", "Неверно", "", "", "A", "", "tf"],
+      ["Какие числа простые?", "2", "4", "5", "9", "A, C", "", "multi"],
+      ["Какой предмет вам нравится больше всего?", "Математика", "Физика", "Рисование", "", "", "", "опрос"],
+      ["В каком городе родился Амир Темур?", "", "", "", "", "Кеш | Шахрисабз", 30, "текст"],
+    ],
+  },
+};
+
+export const DICTS: Record<Lang, Dict> = { en, uz, ru };

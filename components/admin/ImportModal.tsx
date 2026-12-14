@@ -22,7 +22,7 @@ export default function ImportModal({ onClose, onImport }: Props) {
   function handleText() {
     setError("");
     setFileName("");
-    const questions = parseText(text);
+    const questions = parseText(text, [t.card.tfTrue, t.card.tfFalse]);
     if (questions.length === 0) {
       setParsed(null);
       setError(t.import.noQuestionsText);
@@ -37,7 +37,7 @@ export default function ImportModal({ onClose, onImport }: Props) {
     setBusy(true);
     setFileName(file.name);
     try {
-      const questions = await parseQuizFile(file);
+      const questions = await parseQuizFile(file, [t.card.tfTrue, t.card.tfFalse]);
       if (questions.length === 0) {
         setParsed(null);
         setError(t.import.noQuestionsFile);
